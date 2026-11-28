@@ -1,0 +1,13 @@
+# Murmwick release history
+
+These are point-in-time records moved from the former project operations folder. Current implementation guidance is in the parent `docs` folder. Paths described as `OneDrive root/` start at `Zhongjie_Huang_s_Database`.
+
+- [ATTACHMENTS RELEASE](ATTACHMENTS_RELEASE.md)
+- [IMAGES AND SETTINGS RELEASE 2026-11-15](IMAGES_AND_SETTINGS_RELEASE_2026-11-15.md)
+- [LIBRARY RECOVERY 2026-11-14](LIBRARY_RECOVERY_2026-11-14.md)
+- [LIBRARY RELEASE](LIBRARY_RELEASE.md)
+- [LIVE RELEASE](LIVE_RELEASE.md)
+- [NAMES AND DIRECTIONS RELEASE](NAMES_AND_DIRECTIONS_RELEASE.md)
+- [REALTIME VOICE RELEASE 2026-11-15](REALTIME_VOICE_RELEASE_2026-11-15.md)
+- [REQUEST STATUS](REQUEST_STATUS.md)
+- [TRANSCRIPTION REPAIR 2026-11-15](TRANSCRIPTION_REPAIR_2026-11-15.md)

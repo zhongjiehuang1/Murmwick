@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="Download the Murmwick native desktop app for Windows 10 version 22H2 and Windows 11.">
+  <title>Download Murmwick</title>
+
+  <link rel="stylesheet" href="download.css">
+  <script src="download.js" defer></script>
+<meta name="theme-color" content="#393047">
+  <link rel="icon" href="../favicon.ico" sizes="16x16 32x32 48x48">
+  <link rel="icon" href="../brand/favicon.svg" type="image/svg+xml" sizes="any">
+  <link rel="apple-touch-icon" href="../brand/apple-touch-icon.png">
+  <link rel="manifest" href="../manifest.webmanifest">
+  <link rel="stylesheet" href="../brand/identity.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="../"><img class="product-emblem" src="../brand/favicon.svg" alt="" width="36" height="36">Murmwick</a>
+    <button id="download-language" type="button" lang="zh-CN" hidden>中文</button>
+  </header>
+  <main>
+    <section aria-labelledby="title">
+      <h1 id="title" data-text="title">Murmwick for Windows</h1>
+      <p class="requirements" data-text="requirements">Windows only · Windows 10 22H2 or Windows 11 · x64</p>
+      <p class="requirements" id="download-build" hidden></p>
+      <p data-text="description">Use your voice or keyboard to work with files, run tasks, and learn with your own materials. Connect your Murmwick account to see new desktop chats, questions and replies on the website. Files and task history stay on this PC.</p>
+      <a class="download" href="windows/preview/Murmwick-Windows-x64-Setup.exe" download data-text="download">Download for Windows</a>
+      <div class="links">
+        <a href="windows/preview/Murmwick-Windows-x64-Setup.exe.sha256" data-text="checksum">Installer SHA-256</a>
+      </div>
+      <h2 data-text="install">Install Murmwick</h2>
+      <ol>
+        <li data-text="stepOpen">Run the setup on Windows 10 22H2 (build 19045) or Windows 11. Setup includes the required runtimes and opens Murmwick when it finishes.</li>
+        <li data-text="stepAccount">Sign in to use your saved OpenAI connection. Turn on Long-term memory to share notes with the web.</li>
+        <li data-text="stepLesson">To try a workbook lesson, say “teach me manufacturing costing” with Operate this PC enabled, or choose Learn with this workbook on a cost workbook you created.</li>
+      </ol>
+      <p data-text="update">To update, finish active tasks, close Murmwick, and run the new setup. Your local data is kept. Murmwick reconnects account memory when it opens. If an older sign-in needs confirmation, choose Connect account sync in the sidebar.</p>
+      <details>
+        <summary data-text="offline">Use Qwen for offline chat</summary>
+        <p data-text="offlineSetup">While online, choose Set up offline chat in the app sidebar. Murmwick downloads Qwen once (491 MB). After that, open Murmwick and type a message, even without internet.</p>
+      </details>
+      <p class="notice" data-text="notice">The installer is unsigned. Windows SmartScreen may show a publisher warning. Verify the file against the published SHA-256 checksum.</p>
+    </section>
+    <section class="source" aria-labelledby="source-title">
+      <h2 id="source-title" data-text="sourceTitle">Windows desktop source code</h2>
+      <p data-text="sourceHelp">This ZIP builds the Windows desktop application. Its target is Windows x64 only. Use the installer above to run Murmwick.</p>
+      <div class="links">
+        <a href="windows/preview/Murmwick-Windows-Source.zip" download data-text="sourceZip">Download source ZIP</a>
+        <a href="windows/preview/Murmwick-Windows-Source.zip.sha256" data-text="sourceChecksum">Source SHA-256</a>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

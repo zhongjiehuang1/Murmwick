@@ -1,0 +1,5 @@
+.product-emblem {display:inline-block;width:2.2rem;height:2.2rem;vertical-align:middle;object-fit:contain;flex:0 0 auto}
+:root {--product-ink:#603E61;--product-tint:#FAF1F4;--product-deep:#393047}
+.brand:focus-visible,.sidebar-brand:focus-visible,.auth-brand:focus-visible {outline:3px solid #BD6879;outline-offset:3px}
+.brand .product-emblem{margin-inline-end:.2rem}.brand{letter-spacing:-.025em}
+:root{--purple:#744867;--workspace-ink:#302734;--workspace-muted:#695967;--workspace-line:#e8dbe3;--workspace-surface:#fffbfc}body[data-layout="floating"]{background:radial-gradient(ellipse at 12% 0%,#f2e4ed,transparent 46%),#fcf9fa}.brand{color:#563b53}
