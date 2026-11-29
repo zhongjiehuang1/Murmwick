@@ -135,6 +135,7 @@ public sealed partial class MainWindow
         ResizePanel();
         void ResizeOnWindowChange(object sender, SizeChangedEventArgs args) => ResizePanel();
         var dialog = Dialog(T("Device monitor"), scroll);
+        AutomationProperties.SetAutomationId(dialog, "DeviceMonitorDialog");
         dialog.CloseButtonText = T("Close");
         Task sampling = Task.CompletedTask;
         Task? inventory = null;

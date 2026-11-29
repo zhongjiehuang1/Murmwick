@@ -84,5 +84,9 @@ public sealed class LocalWorkTests : IDisposable
             NumberStyles.Number, CultureInfo.InvariantCulture, out decimal value) ? value : null;
     }
 
-    public void Dispose() => Directory.Delete(root, recursive: true);
+    public void Dispose()
+    {
+        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+        Directory.Delete(root, recursive: true);
+    }
 }

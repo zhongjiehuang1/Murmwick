@@ -16,7 +16,7 @@ Murmwick's first preview combines a bilingual web workspace with a native deskto
 - Generate images or speech, transcribe audio and create embeddings through the implemented OpenAI endpoints.
 - Use OpenAI realtime voice, including GPT Live 1, with automatic microphone startup after connection, audio playback and session controls. Browser microphone permission is required.
 - See only the settings supported by the selected model, with a second validation step on the server.
-- On an authorized account, open [Background reviews](docs/star-intelligence.md) from the workspace to view the current action, submit feedback and manage sources for background reviews.
+- On an authorized account, open [Background reviews](docs/background-reviews.md) from the workspace to view the current action, submit feedback and manage sources for background reviews.
 - Access provider key-management links and supported model controls. The home page keeps API call code out of the main interface; separately available source remains inspectable.
 
 The current catalogue uses the manufacturers' own official APIs. Third-party model gateways, hosted copies of other manufacturers' models and custom endpoint URLs are rejected by the backend. Unsupported video, music, 3D and other former gateway-only integrations are not presented as callable features.

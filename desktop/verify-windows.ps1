@@ -116,7 +116,7 @@ with sqlite3.connect(sys.argv[1]) as db:
     python -c @'
 import sqlite3, sys
 with sqlite3.connect(sys.argv[1]) as db:
-    assert db.execute("pragma user_version").fetchone() == (4,)
+    assert db.execute("pragma user_version").fetchone() == (9,)
     if sys.argv[2] == "1":
         assert db.execute("select reply from turns where id = 'legacy-turn'").fetchone() == ('Original answer',)
 '@ $db ([int]$upgrade)

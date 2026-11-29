@@ -40,6 +40,8 @@ public sealed class ProjectAndMcpTests
                 sql.ExecuteNonQuery();
             }
             var store = new LocalStore(location);
+            Assert.True(File.Exists(Path.Combine(location, "murmwick.db")));
+            Assert.False(File.Exists(Path.Combine(location, "prior-workspace.db")));
             Assert.Equal("Old reply", Assert.Single(store.ReadTurns("legacy")).Reply);
             Assert.Equal("legacy", Assert.Single(store.Conversations()).Id);
             var east = store.CreateProject("East");

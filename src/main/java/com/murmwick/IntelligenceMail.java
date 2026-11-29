@@ -112,7 +112,8 @@ final class IntelligenceMail {
         String id = payload.path("inlineLogo").asText();
         if (LOGO_ID.equals(id)) {
             String title = HEADER_TEXT;
-            try (var logo = IntelligenceMail.class.getResourceAsStream(id + ".png")) {
+            String filename = id + ".png";
+            try (var logo = IntelligenceMail.class.getResourceAsStream(filename)) {
                 if (logo == null) throw new IOException("Background review email logo is missing");
                 body.put("html", html.replace(HEADER_OPEN + title, HEADER_OPEN + LOGO.formatted(id) + title));
                 body.putArray("attachments").addObject().put("filename", id + ".png")

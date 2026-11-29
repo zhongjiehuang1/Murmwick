@@ -51,7 +51,7 @@ class StarIntelligenceTest {
             sql.execute("INSERT INTO users VALUES(1,'" + GENERATION + "',TRUE)");
             sql.execute("CREATE TABLE api_keys(id CHAR(36),user_id BIGINT,provider VARCHAR(10),selected BOOLEAN)");
             sql.execute("INSERT INTO api_keys VALUES('" + KEY + "',1,'openai',TRUE)");
-            String migration = Files.readString(Path.of("deploy/migrations/020_star_intelligence.sql"));
+            String migration = Files.readString(Path.of("deploy/migrations/020_background_reviews.sql"));
             for (String ddl : migration.replace("control JSON", "control CLOB").split(";")) {
                 if (!ddl.isBlank()) sql.execute(ddl);
             }

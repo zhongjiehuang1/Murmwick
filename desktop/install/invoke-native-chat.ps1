@@ -72,9 +72,9 @@ public static class WindowLayout
     $refreshed = $false
     for ($i = 0; $i -lt 36; $i++) {
         $current = $sample.Current.Name
-        if ($current -like 'Updated at *') {
+        if ($current -like '*Updated at *') {
             if (!$first) { $first = $current }
-            if ($first -ne $current -and $memory.Current.Name -match 'Memory \d+%' -and $cpu.Current.Name -match 'CPU \d+%') {
+            if ($first -ne $current -and $memory.Current.Name -match '^Memory[^0-9]*[0-9]+%' -and $cpu.Current.Name -match '^CPU[^0-9]*[0-9]+%') {
                 $refreshed = $true
                 break
             }
@@ -83,7 +83,11 @@ public static class WindowLayout
     }
     if (!$refreshed) { throw "The device monitor did not refresh Windows CPU and memory readings. $($sample.Current.Name) / $($cpu.Current.Name) / $($memory.Current.Name)" }
     Write-Host 'The device monitor displayed live readings from the background worker.'
-    $close = Find-Element ([System.Windows.Automation.AutomationElement]::NameProperty) 'Close device monitor'
+    $dialog = Find-Control 'DeviceMonitorDialog'
+    $closeName = [System.Windows.Automation.PropertyCondition]::new(
+        [System.Windows.Automation.AutomationElement]::NameProperty, 'Close')
+    $close = $dialog.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $closeName)
+    if (!$close) { throw 'The device monitor close button is missing.' }
     Invoke-Control $close
 }
 

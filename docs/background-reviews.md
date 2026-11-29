@@ -12,7 +12,7 @@
 
 ## 部署
 
-在 Murmwick 的共享数据库应用 `020_star_intelligence.sql`。运行账户需要对状态表及邮件表授予 SELECT、INSERT、UPDATE，以及对事件表授予 SELECT、INSERT。部署 WAR 前保留现有 WAR、展开目录及与之绑定的容量配置。新表是附加迁移，回滚应用时保留记录。
+在 Murmwick 的共享数据库应用 `020_background_reviews.sql`。运行账户需要对状态表及邮件表授予 SELECT、INSERT、UPDATE，以及对事件表授予 SELECT、INSERT。部署 WAR 前保留现有 WAR、展开目录及与之绑定的容量配置。新表是附加迁移，回滚应用时保留记录。
 
 入口将 `POST /api/intelligence` 转发至已部署 Background reviews 的本机 Murmwick，并沿用账户请求的入口准入与来源校验。若 Nginx 配置由入口控制器生成，在生成器中加入此路由、POST 允许列表及账户连接限额。请求体上限为 8 KiB。生成并验证一份配置后，重启入口控制器并实测源站。
 
