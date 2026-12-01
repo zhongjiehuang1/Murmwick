@@ -5,7 +5,20 @@ const verifiedKeys=new Map();
 function persistHistory(){
   clearTimeout(historySaveTimer);if(!experienceReady)return;
   if(current)current.draft=$('prompt').value;
-  if(accountEmail){const owner=accountEmail,revision=accountIdentityRevision;saveCloudChats().catch(error=>{if(accountEmail===owner&&accountIdentityRevision===revision)showError(error.message||t('云端保存失败。刷新前请导出此对话。'));});return;}
+  if(accountEmail){
+    const owner=accountEmail,revision=accountIdentityRevision,chat=current;
+    const active=()=>accountEmail===owner&&accountIdentityRevision===revision&&current===chat;
+    const pending=t('聊天暂未同步，内容仍保留在当前页面。');
+    saveCloudChats().then(()=>{if(active()&&$('error').textContent===pending)showError('');}).catch(error=>{
+      if(!active()||error.status===401)return;
+      if(isChatSaveBusy(error)){
+        if($('error').hidden)showError(pending);
+      }else if(!chat?.messages.some(message=>message.providerSavePending)){
+        showError(error.message||t('云端保存失败。刷新前请导出此对话。'));
+      }
+    });
+    return;
+  }
   try{const saved=StarStore.saveHistory(chats,current?.id);if(!saved&&!historySaveFailed)showError(t('无法保存临时会话，请检查浏览器存储空间。'));historySaveFailed=!saved;}catch(error){historySaveFailed=true;showError(error.message||t('无法保存临时会话，请检查浏览器存储空间。'));}
 }
 function scheduleHistorySave(){
@@ -30,7 +43,7 @@ function refreshConnectionSummary(){
   $('connectProvider').disabled=busy||realtimeActive||!ready;
 }
 function setupProvider(){return providers.find(p=>p.id===$('setupProvider').value);}
-function setupModel(){const p=setupProvider(),current=selectedModel();if(current?.provider===p.id)return current;const models=directionModels('general').filter(m=>m.provider===p.id);const chosen=preferredModelId(p.id,'general',models,directionSettings.get(`${p.id}|general`)||settings.get(p.id));return models.find(m=>m.id===chosen);}
+function setupModel(){const p=setupProvider(),current=configuredModel();if(current?.provider===p.id)return current;const models=directionModels('general').filter(m=>m.provider===p.id);const chosen=preferredModelId(p.id,'general',models,directionSettings.get(`${p.id}|general`)||settings.get(p.id));return models.find(m=>m.id===chosen);}
 function refreshSetup(){
   if(!catalog)return;const p=setupProvider(),m=setupModel();
   for(let i=1;i<=3;i++){$('setupStep'+i).classList.toggle('active',i===wizardStep);$('setupStep'+i).setAttribute('aria-current',i===wizardStep?'step':'false');}
@@ -120,7 +133,7 @@ document.addEventListener('murmwick:languagechanged',()=>{
   for(const option of $('model').options){const m=catalog.models.find(m=>m.provider===$('provider').value&&m.id===option.value);if(m)option.textContent=modelOptionLabel(m);}
   for(const group of $('model').querySelectorAll('optgroup')){const m=catalog.models.find(m=>m.provider===$('provider').value&&m.id===group.firstElementChild?.value);if(m)group.label=`${m.vendorName} · ${m.family}`;}
   for(const option of $('task').options)option.textContent=catalog.categories[option.value]||option.textContent;
-  for(const option of $('effort').options)option.textContent=option.value==='default'?t('平台默认'):(uiText(effortNames[option.value])||option.value);
+  for(const option of $('effort').options)option.textContent=activeChatMode()?catalog.chatModes[option.value].label:option.value==='default'?t('平台默认'):(uiText(effortNames[option.value])||option.value);
   refreshReasoningControl();
   setupLibrary();
   updateConnection();refreshCurrentApi();

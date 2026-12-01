@@ -2,7 +2,7 @@
 // Account memory is opt-in and stays separate from provider operation receipts.
 const StarMemory=(()=>{
  let state=null,owner='',epoch=0,busy=false,statusText='',viewVersion=0,activityVersion=0,summary=null;
- let cached=null,flushing=false;
+ let cached=null,flushing=false,manageOpen=false;
  const volatileDrafts=new Map();
  const zh=()=>typeof language!=='undefined'&&language==='zh';
  const label=(a,b)=>zh()?a:b;
@@ -119,34 +119,54 @@ const StarMemory=(()=>{
   finally{if(view===viewVersion){busy=false;render();}}
  }
  function render(){
-  const host=document.getElementById('memoryPanel');if(!host)return;host.replaceChildren();
-  const title=element('h3',label('记忆','Memory'));host.append(title);
-  host.append(element('p',label('记住你的偏好，让后续对话更贴合你。','Remember your preferences to personalize future chats.')));
+  const host=document.getElementById('memoryPanel');if(!host)return;
+  const focus=document.activeElement?.id;
+  host.hidden=!accountEmail;host.replaceChildren();
+  if(!accountEmail)return;
+  const title=element('h3',label('记忆','Memory'));title.id='personalizationMemoryTitle';host.append(title);
+  const toggle=element('button');toggle.id='memoryToggle';toggle.type='button';toggle.className='personalization-switch';
+  toggle.disabled=busy||!state||!current();toggle.setAttribute('role','switch');
+  toggle.setAttribute('aria-labelledby','memoryToggleTitle');toggle.setAttribute('aria-describedby','memoryToggleDescription');
+  toggle.setAttribute('aria-checked',String(Boolean(state?.enabled&&current())));
+  toggle.onclick=()=>change('setMemoryEnabled',{enabled:!state.enabled});
+  host.append(settingRow('memoryToggle',label('启用记忆','Enable memory'),
+   label('允许 Murmwick 记住你在文字对话中表达的偏好，用于后续对话。','Let Murmwick remember preferences you share in text chats and use them in future chats.'),toggle));
+  const manage=element('button',label('管理','Manage'));manage.id='manageMemory';manage.type='button';
+  manage.className='personalization-button';manage.setAttribute('aria-controls','memoryManagement');
+  manage.setAttribute('aria-expanded',String(manageOpen));manage.disabled=!state||!current();
+  manage.onclick=()=>{manageOpen=!manageOpen;render();document.getElementById('manageMemory')?.focus?.({preventScroll:true});};
+  host.append(settingRow('memorySummary',label('记忆摘要','Memory summary'),
+   label('查看、编辑或删除已保存的记忆，也可以按需生成摘要。','View, edit or delete saved memories, and generate a summary when you need one.'),manage));
+  const panel=element('div');panel.id='memoryManagement';panel.className='memory-management';panel.hidden=!manageOpen;host.append(panel);
   const info=element('details');
   info.append(element('summary',label('记忆如何使用','How memory is used')),element('p',label('开启后，可从直接输入的对话中提取记忆。关闭后，已存记忆仍可管理。生成摘要和自动提取会调用 OpenAI，可能产生费用。','When enabled, Murmwick can learn from messages you type. You can still manage saved memories when it is off. Summaries and automatic extraction call OpenAI and may incur charges.')));
-  host.append(info);
-  if(!state||!current()){host.append(element('p',label('正在加载记忆设置…','Loading memory settings…')));const message=element('p',statusText);message.id='memoryStatus';message.setAttribute('role','status');host.append(message);return;}
-  const toggle=element('button',state.enabled?label('关闭记忆','Turn off memory'):label('开启记忆','Turn on memory'));toggle.type='button';toggle.disabled=busy;toggle.setAttribute('aria-pressed',String(state.enabled));toggle.onclick=()=>change('setMemoryEnabled',{enabled:!state.enabled});host.append(toggle);
+  host.append(info);const message=element('p',statusText||(!state?label('正在加载记忆设置…','Loading memory settings…'):''));message.id='memoryStatus';message.setAttribute('role','status');host.append(message);
+  if(focus==='memoryToggle'||focus==='manageMemory')document.getElementById(focus)?.focus?.({preventScroll:true});
+  if(!state||!current())return;
   if(state.memories?.length){
    const cached=summary?.scope===summaryScope()?summary:null;
    const generate=element('button',cached?label('更新记忆摘要','Refresh memory summary'):label('生成记忆摘要','Generate memory summary'));
-   generate.type='button';generate.disabled=busy;generate.onclick=generateSummary;host.append(generate);
-   if(cached){const text=element('p',cached.text);text.className='memory-summary';host.append(text);}
+   generate.type='button';generate.className='personalization-button';generate.disabled=busy;generate.onclick=generateSummary;panel.append(generate);
+   if(cached){const text=element('p',cached.text);text.className='memory-summary';panel.append(text);}
   }
   if(cached?.snapshot.owner&&current()){
    for(const draft of readQueue(cached.snapshot).filter(e=>e.conflict)){
     const detail=element('p',label('这条修改与网站版本有冲突：','Conflicting draft: ')+(draft.text??draft.before));
     const keep=element('button',label('采用网站版本','Use website version'));keep.type='button';keep.onclick=()=>{
      const snapshot=cached.snapshot;storeDraft(snapshot,draft,true);showSnapshot(snapshot);
-    };host.append(detail,keep);
+    };panel.append(detail,keep);
    }
   }
   const list=element('ul');list.setAttribute('aria-label',label('已保存的记忆','Saved memories'));
   for(const entry of state.memories||[]){const row=element('li'),text=element('span',entry.text),edit=element('button',label('编辑','Edit')),del=element('button',label('删除','Delete'));edit.type=del.type='button';edit.disabled=del.disabled=busy;edit.onclick=()=>{const value=window.prompt(label('修改记忆','Edit memory'),entry.text);if(value!==null)change('editMemory',{memoryId:entry.id,text:value});};del.onclick=()=>{if(window.confirm(label('删除这条记忆？','Delete this memory?')))change('deleteMemory',{memoryId:entry.id});};row.append(text,document.createTextNode(' '),edit,document.createTextNode(' '),del);list.append(row);}
-  if(!list.children.length)host.append(element('p',label('还没有保存的记忆。','No saved memories yet.')));else host.append(list);
-  const message=element('p',statusText);message.id='memoryStatus';message.setAttribute('role','status');host.append(message);
+  if(!list.children.length)panel.append(element('p',label('还没有保存的记忆。','No saved memories yet.')));else panel.append(list);
  }
- function reset(){viewVersion++;state=null;owner='';epoch=0;busy=false;statusText='';render();}
+ function settingRow(id,title,description,control){
+  const row=element('div'),copy=element('div'),heading=element('h4',title),detail=element('p',description);
+  row.className='personalization-row';heading.id=id+'Title';detail.id=id+'Description';
+  copy.append(heading,detail);row.append(copy,control);return row;
+ }
+ function reset(){viewVersion++;state=null;owner='';epoch=0;busy=false;statusText='';manageOpen=false;render();}
  function open(){reset();const view=viewVersion,wanted=accountEmail,revision=accountIdentityRevision;if(!wanted)return;if(cached?.email===wanted&&cached.epoch===revision){owner=wanted;epoch=revision;showSnapshot(cached.snapshot);}refresh().then(flush).catch(e=>{if(viewVersion===view&&accountEmail===wanted&&accountIdentityRevision===revision)status(errorText(e.message));});}
  async function resumePending(){
   if(!accountEmail||flushing||busy)return;
@@ -160,10 +180,19 @@ const StarMemory=(()=>{
    await flush();
   }catch{}
  }
- function install(){const settings=document.getElementById('accountSettings'),close=document.getElementById('closeAccountSettings');if(!settings||!close)return;const panel=element('section');panel.id='memoryPanel';settings.insertBefore(panel,close);const form=document.getElementById('chatForm');if(form){const notice=element('p');notice.id='memoryActivity';notice.hidden=true;notice.setAttribute('role','status');notice.setAttribute('aria-live','polite');form.before(notice);}document.addEventListener('murmwick:account-settings-opening',open);document.addEventListener('murmwick:account-settings-closing',reset);document.addEventListener('murmwick:account-changed',()=>{cached=null;summary=null;reset();clearActivity();void resumePending();});settings.addEventListener('cancel',reset);settings.addEventListener('close',()=>{if(!settings.open)reset();});document.addEventListener('murmwick:languagechanged',render);
+ function install(){
+  const settings=document.getElementById('personalizationDialog');
+  if(!settings||!document.getElementById('memoryPanel'))return;
+  const form=document.getElementById('chatForm');
+  if(form){const notice=element('p');notice.id='memoryActivity';notice.hidden=true;notice.setAttribute('role','status');notice.setAttribute('aria-live','polite');form.before(notice);}
+  document.addEventListener('murmwick:personalization-opening',open);
+  document.addEventListener('murmwick:account-changed',()=>{cached=null;summary=null;reset();clearActivity();void resumePending();});
+  settings.addEventListener('close',()=>{if(!settings.open)reset();});
+  document.addEventListener('murmwick:languagechanged',render);
   const reconnect=()=>{if(flushing||busy)return;if(settings.open)refresh().then(flush).catch(()=>{});else void resumePending();};
   window.addEventListener?.('online',reconnect);window.addEventListener?.('focus',reconnect);
-  window.setInterval?.(()=>{if(draftKeys().length||volatileDrafts.size)void resumePending();},60000);render();}
+  window.setInterval?.(()=>{if(draftKeys().length||volatileDrafts.size)void resumePending();},60000);render();
+ }
  function mayExtract(text){
   if(typeof text!=='string'||text.length>120||/[\r\n"“”‘’「」<>]/.test(text))return false;
   if(/邮件|收件|发件|转发|邮箱|信件|gmail|e-?mail|inbox|forwarded|密码|口令|验证码|密钥|身份证|护照|电话|手机|住址|地址|银行卡|疾病|诊断|药物|宗教|政治|password|secret|token|https?:\/\/|@|\d{6,}/i.test(text))return false;

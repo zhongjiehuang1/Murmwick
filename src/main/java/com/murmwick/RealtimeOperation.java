@@ -8,6 +8,9 @@ final class RealtimeOperation implements RealtimeBridge.Operation {
     private final HttpSession session;private ProviderOperations.Ticket ticket;private String id;private boolean ended;private FileStorage service;private boolean account;private volatile long idleDeadlineNanos=Long.MAX_VALUE;
     RealtimeOperation(HttpSession session){this.session=session;}
     public void start(JsonNode input)throws Exception {
+        if (!Catalog.isPublicRealtimeModel(input.path("model").asText())) {
+            throw new ModelGateway.Problem(400, "请选择 GPT-Live-1.1 开始语音对话。");
+        }
         id=FileStorage.operationId(input.path("operationId").asText());service=FileStorage.get();service.ensureReady();if(service.atomic==null)throw StorageFailure.unavailable();
         account=!input.path("expectedEmail").asText().isBlank();refreshIdle();
         ProviderOperations.Owner owner=ProviderIdentity.from(session,input,service.atomic);ProviderOperations operations=service.atomic.providers;

@@ -21,7 +21,7 @@ function exercise(localStorage, sessionStorage) {
 }
 
 test('preserves guest tab and operation IDs while migrating known keys', () => {
-  const local = storage([['earlier.v1.language', '"zh"'], ['earlier.unknown', 'keep']]);
+  const local = storage([['murmwick.v1.cookieChoice', '{"version":2,"preferences":true}'], ['earlier.v1.language', '"zh"'], ['earlier.unknown', 'keep']]);
   const session = storage([['earlier.v1.tabId', 'tab'], ['earlier.file-operation.hash', 'operation']]);
   exercise(local, session);
   assert.equal(local.getItem('murmwick.v1.language'), '"zh"');
@@ -43,4 +43,11 @@ test('keeps the existing copy and refuses ambiguity or a failed write', () => {
   const blocked = storage([['earlier.v1.language', '"zh"']], true);
   exercise(blocked, null);
   assert.equal(blocked.getItem('earlier.v1.language'), '"zh"');
+});
+
+test('does not migrate optional preferences without consent', () => {
+  const local = storage([['earlier.v1.language', '"zh"'], ['earlier.v1.historyEnabled', 'true']]);
+  exercise(local, null);
+  assert.equal(local.getItem('murmwick.v1.language'), null);
+  assert.equal(local.getItem('murmwick.v1.historyEnabled'), 'true');
 });

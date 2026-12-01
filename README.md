@@ -13,10 +13,9 @@ Murmwick's first preview combines a bilingual web workspace with a native deskto
 - Choose from the OpenAI model catalogue for chat, images, transcription and realtime voice. Other provider integrations are retained internally with public access disabled.
 - Chat with progressively revealed streaming replies, use image understanding, and enable provider-supported web search where available.
 - Use a temporary guest session or sign in to an existing account to save conversations, files and encrypted provider keys. Registration is closed.
-- Generate images or speech, transcribe audio and create embeddings through the implemented OpenAI endpoints.
-- Use OpenAI realtime voice, including GPT Live 1, with automatic microphone startup after connection, audio playback and session controls. Browser microphone permission is required.
+- Generate images or speech and create embeddings through the implemented OpenAI endpoints.
+- Use GPT-Live-1.1 for realtime voice conversation and GPT-Live-Transcribe for composer dictation. Browser microphone permission is required for live voice and dictation.
 - See only the settings supported by the selected model, with a second validation step on the server.
-- On an authorized account, open [Background reviews](docs/background-reviews.md) from the workspace to view the current action, submit feedback and manage sources for background reviews.
 - Access provider key-management links and supported model controls. The home page keeps API call code out of the main interface; separately available source remains inspectable.
 
 The current catalogue uses the manufacturers' own official APIs. Third-party model gateways, hosted copies of other manufacturers' models and custom endpoint URLs are rejected by the backend. Unsupported video, music, 3D and other former gateway-only integrations are not presented as callable features.
@@ -29,7 +28,7 @@ Every current integration requires the user's own provider API key. Account acce
 2. Follow the OpenAI key-management link and enter your own API key.
 3. Check the connection and select a model. Connection details can stay collapsed while the main workspace remains focused on use.
 
-Language, connection-panel state and the last model selected for each provider are remembered in the current browser. An unavailable saved model falls back to a current selection.
+The Cookie settings banner offers Necessary only, Accept all, and Customize. Enable optional preferences to remember the language, layout, chat mode and other settings across visits. You can change that choice from Cookie settings in the sidebar. An unavailable saved model falls back to a current selection.
 
 The connection check only requests the official model list; it does not generate paid text or media. Acceptance of a key does not establish model entitlement or sufficient balance. Network or unsupported-check responses can be skipped; invalid-key responses require a corrected key.
 

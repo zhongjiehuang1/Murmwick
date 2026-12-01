@@ -4,13 +4,12 @@
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="description" content="Murmwick: a simple workspace for conversations with different AI models.">
   <title>Murmwick</title>
-  <link rel="stylesheet" href="app.css?v=20261124-reasoning-picker"><link rel="stylesheet" href="workspace-refresh.css?v=20261125-desktop-account">
-  <link rel="stylesheet" href="vendor/katex/katex.min.css"><link rel="stylesheet" href="richtext.css?v=20261124-explanations"><script src="storage-migration.js?v=20261129-client-protocol" defer></script><script src="vendor/katex/katex.min.js" defer></script><script src="vendor/marked.min.js" defer></script><script src="vendor/purify.min.js" defer></script><script src="markdown.js?v=20261129-client-protocol" defer></script><script src="visuals.js?v=20261129-client-protocol" defer></script>
-  <script src="provider-media.js?v=20261129-client-protocol" defer></script><script src="storage.js?v=20261129-client-protocol" defer></script><script src="i18n-data.js?v=20261129-client-protocol" defer></script><script src="i18n.js?v=20261129-client-protocol" defer></script>
-  <link rel="stylesheet" href="vendor/leaflet/leaflet.css?v=1.9.4"><link rel="stylesheet" href="city-maps.css?v=20261117-raster"><script src="vendor/leaflet/leaflet.js?v=1.9.4" defer></script><script src="city-maps.js?v=20261129-client-protocol" defer></script><script src="provider-operations.js?v=20261129-client-protocol" defer></script><script src="image-intent.js?v=20261129-client-protocol" defer></script><script src="image-edit-input.js?v=20261129-client-protocol" defer></script><script src="app.js?v=20261129-client-protocol" defer></script><script src="account.js?v=20261129-client-protocol" defer></script><script src="session-idle.js?v=20261129-client-protocol" defer></script><script src="chat-pages.js?v=20261129-client-protocol" defer></script><script src="cloud.js?v=20261129-client-protocol" defer></script><script src="memory.js?v=20261129-client-protocol" defer></script><script src="replies.js?v=20261129-client-protocol" defer></script><script src="api-links.js?v=20261129-client-protocol" defer></script><script src="realtime-search-ui.js?v=20261129-client-protocol" defer></script><script src="advanced.js?v=20261129-client-protocol" defer></script>
-  <script src="experience.js?v=20261129-client-protocol" defer></script><script src="cookie-settings.js?v=20261129-client-protocol" defer></script>
-  <script src="gentle-motion.js?v=20261129-client-protocol" defer></script><script src="workspace-ui.js?v=20261129-client-protocol" defer></script><script src="realtime-disclosure.js?v=20261129-client-protocol" defer></script>
-  <link rel="stylesheet" href="intelligence.css?v=1"><script src="intelligence.js?v=20261129-client-protocol" defer></script>
+  <link rel="stylesheet" href="app.css?v=20261129-cookie-consent"><link rel="stylesheet" href="workspace-refresh.css?v=20261130-chat-reply">
+  <link rel="stylesheet" href="vendor/katex/katex.min.css"><link rel="stylesheet" href="richtext.css?v=20261130-visual-explanations"><script src="storage-migration.js?v=20261129-cookie-consent" defer></script><script src="vendor/katex/katex.min.js" defer></script><script src="vendor/marked.min.js" defer></script><script src="vendor/purify.min.js" defer></script><script src="markdown.js?v=20261129-client-protocol" defer></script><script src="visuals.js?v=20261130-visual-explanations" defer></script>
+  <script src="provider-media.js?v=20261129-client-protocol" defer></script><script src="storage.js?v=20261130-chat-reply" defer></script><script src="i18n-data.js?v=20261130-chat-reply" defer></script><script src="i18n.js?v=20261129-client-protocol" defer></script>
+  <link rel="stylesheet" href="vendor/leaflet/leaflet.css?v=1.9.4"><link rel="stylesheet" href="city-maps.css?v=20261117-raster"><script src="vendor/leaflet/leaflet.js?v=1.9.4" defer></script><script src="city-maps.js?v=20261129-client-protocol" defer></script><script src="provider-operations.js?v=20261129-client-protocol" defer></script><script src="image-intent.js?v=20261129-client-protocol" defer></script><script src="image-edit-input.js?v=20261129-client-protocol" defer></script><script src="app.js?v=20261130-visual-explanations" defer></script><script src="account.js?v=20261130-personalization" defer></script><script src="session-idle.js?v=20261129-client-protocol" defer></script><script src="chat-pages.js?v=20261129-client-protocol" defer></script><script src="cloud.js?v=20261130-chat-reply" defer></script><script src="memory.js?v=20261130-personalization" defer></script><script src="personalization.js?v=20261130-personalization" defer></script><script src="replies.js?v=20261129-client-protocol" defer></script><script src="api-links.js?v=20261129-client-protocol" defer></script><script src="realtime-search-ui.js?v=20261129-client-protocol" defer></script><script src="advanced.js?v=20261129-voice-reasoning-mode" defer></script><script src="dictation.js?v=20261129-image-entry" defer></script>
+  <script src="experience.js?v=20261130-chat-reply" defer></script><script src="cookie-settings.js?v=20261129-cookie-consent" defer></script>
+  <script src="gentle-motion.js?v=20261129-client-protocol" defer></script><script src="workspace-ui.js?v=20261129-chat-modes" defer></script><script src="realtime-disclosure.js?v=20261129-client-protocol" defer></script>
   <script src="desktop-connection.js?v=20261129-client-protocol" defer></script>
 <meta name="theme-color" content="#393047">
   <link rel="icon" href="favicon.ico" sizes="16x16 32x32 48x48">
@@ -21,6 +20,7 @@
 </head>
 <body data-layout="floating">
 <div id="sessionNotice" class="session-notice" role="status" aria-live="polite" hidden></div>
+<div id="accountProgress" class="session-notice account-progress" role="status" aria-live="polite" hidden></div>
   <aside class="sidebar" id="sidebar" inert>
     <a class="brand" href="./" aria-label="Murmwick home"><img class="product-emblem" src="brand/favicon.svg" alt="" width="36" height="36">Murmwick</a>
     <button id="sidebarClose" class="sidebar-close" type="button" aria-label="Close sidebar">×</button>
@@ -32,12 +32,12 @@
       <div class="connection-compact"><button id="connectProvider" type="button">Connect a service</button></div>
       <select id="provider" hidden disabled></select>
       <label for="modelDirection">Create with</label><select id="modelDirection"><option value="general">General · text &amp; images</option><option value="image">Images</option><option value="video">Video</option><option value="voice">Voice</option></select>
-      <label for="model">Choose a model</label><select id="model" disabled><option value="">Choose a provider first</option></select>
+      <label id="modelLabel" for="model">Choose a model</label><select id="model" disabled><option value="">Choose a provider first</option></select>
       <label for="task">Task type</label><select id="task"></select>
       <input id="apiKey" type="password" autocomplete="off" hidden>
     </div>
     </details>
-    <div class="sidebar-tools"><button type="button" id="openLibrary" class="settings-button" hidden>File library</button><button type="button" id="openIntelligence" class="settings-button" data-no-i18n hidden>Background reviews</button></div>
+    <div class="sidebar-tools"><button type="button" id="openLibrary" class="settings-button" hidden>File library</button></div>
     <div class="sidebar-footer"><span class="privacy-icon">◇</span><div><span id="privacyHeading">Guest session</span><small id="privacyDetail">Sign in to save chats and files to your account</small><small><span>IP geolocation by </span><a href="https://db-ip.com" target="_blank" rel="noopener noreferrer" data-no-i18n>DB-IP</a></small><button id="cookieSettings" class="cookie-settings-link" type="button">Cookie settings</button></div></div>
   </aside>
   <main><output id="workspaceActivity" role="status" aria-live="polite" hidden></output><div id="clusterUnavailable" class="cluster-unavailable" role="status" hidden>服务器故障，请等待恢复</div>
@@ -48,7 +48,13 @@
         <button id="quickModel" class="quick-model" type="button" aria-label="Choose a model"><span id="activeProvider" class="provider-badge">Murmwick</span><span id="quickModelName" data-no-i18n>Choose a model</span><span aria-hidden="true">⌄</span></button>
       </div>
       <div class="header-right">
-        <button type="button" id="accountButton" class="text-button">Sign in</button>
+        <div class="account-switcher" id="accountSwitcher">
+          <button type="button" id="accountButton" class="text-button" aria-controls="accountMenu"><span id="accountAvatar" class="account-avatar" aria-hidden="true" hidden></span><span id="accountLabel">Sign in</span></button>
+          <div id="accountMenu" class="account-menu" hidden>
+            <button id="openPersonalization" type="button">Personalization</button>
+            <button id="openAccountSettings" type="button">Settings</button>
+          </div>
+        </div>
         <a class="icon-button" id="desktopDownload" href="downloads/" aria-label="Download desktop app" title="Download desktop app" aria-haspopup="dialog">
           <svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12v5H3V5h8m1 12v4m-4 0h8m1-17v8m-3-3 3 3 3-3"/></svg>
         </a>
@@ -57,10 +63,9 @@
           <div class="workspace-actions-panel">
             <div class="workspace-control"><label for="workspaceLayout">Layout</label><select id="workspaceLayout"><option value="floating">Floating</option><option value="docked">Docked</option></select></div>
             <div class="workspace-actions-row">
+              <button id="openGuestPersonalization" type="button" class="text-button">Personalization</button>
               <button id="language" type="button" class="language-toggle" lang="zh" aria-label="Switch interface language to 中文" data-no-i18n>中文</button>
               <button class="text-button" id="exportChat" title="Export current conversation">Export chat ↗</button>
-              <button class="text-button" id="quickIntelligence" type="button" data-no-i18n hidden>Background reviews</button>
-              <button type="button" id="accountLogout" class="text-button" hidden>Sign out</button>
             </div>
             <div class="workspace-status">
               <span id="serverBadge" class="server-badge" role="status" aria-live="polite" data-no-i18n>Connecting to server</span>
@@ -75,9 +80,11 @@
       <section class="welcome" id="welcome">
         <div class="hero-symbol" aria-hidden="true">✳</div>
         <h1>Start a conversation</h1>
-        <div class="prompt-grid">
-          <button class="prompt-card" type="button" data-prompt="Help me turn a rough idea into an actionable plan. Start by asking me three key questions."><span class="card-icon lavender" aria-hidden="true">✦</span><strong>Explore an idea</strong></button>
-          <button class="prompt-card" type="button" data-prompt="Help me make a piece of writing clearer and more natural. Ask me for the original text and its intended use first."><span class="card-icon peach" aria-hidden="true">✎</span><strong>Write together</strong></button>
+        <div class="prompt-grid" id="suggestionPrompts">
+          <button id="suggestedChat" class="prompt-card" type="button" data-no-i18n hidden><span class="card-icon lavender" aria-hidden="true">✦</span><strong></strong><small></small></button>
+          <button id="suggestedFile" class="prompt-card" type="button" data-no-i18n hidden><span class="card-icon peach" aria-hidden="true">✎</span><strong></strong><small></small></button>
+          <button id="ideaPrompt" class="prompt-card" type="button" data-prompt="Help me turn a rough idea into an actionable plan. Start by asking me three key questions."><span class="card-icon lavender" aria-hidden="true">✦</span><strong>Explore an idea</strong></button>
+          <button id="writingPrompt" class="prompt-card" type="button" data-prompt="Help me make a piece of writing clearer and more natural. Ask me for the original text and its intended use first."><span class="card-icon peach" aria-hidden="true">✎</span><strong>Write together</strong></button>
           <button class="prompt-card" type="button" data-prompt="I want to learn a new concept. Ask what I want to understand, then explain it step by step with simple examples."><span class="card-icon mint" aria-hidden="true">⌘</span><strong>Understand a topic</strong></button>
         </div>
       </section>
@@ -100,8 +107,7 @@
         </details>
         <div id="realtimeMicLevel" role="status" aria-live="polite" hidden></div><p id="realtimeNotice" role="status"></p><div id="realtimeRecovery" class="realtime-recovery" hidden><p>Previous live session is unconfirmed. Starting a separate session may incur another charge.</p><div class="panel-actions"><button id="realtimeCheckPrevious" type="button">Check previous request</button><button id="realtimeStartSeparate" type="button">Start new session (may charge again)</button></div><p id="realtimeRecoveryStatus" role="status"></p></div>
       </section>
-      <div id="searchControls" class="search-controls"><label><input id="webSearch" type="checkbox" checked aria-describedby="searchHelp"> <span data-no-i18n id="searchLabel">Web search</span></label><small data-no-i18n id="searchHelp">The model may search when needed. Searches can incur extra charges.</small></div>
-      <form id="chatForm" class="composer"><div id="chatAttachments" class="chat-attachments" aria-live="polite" data-no-i18n hidden></div><textarea id="prompt" rows="1" maxlength="30000" placeholder="What would you like to explore?" aria-label="Enter a message" required></textarea><div class="composer-bottom"><div class="composer-leading"><button id="attachChatFile" class="attach-chat-file" type="button" aria-label="Attach images" title="Attach PNG, JPEG or WebP images (up to 4 MB total)" hidden>＋</button><span id="reasoningControl" class="reasoning-control" hidden><span class="reasoning-mark" aria-hidden="true"></span><select id="effort" aria-label="Reasoning effort" disabled><option value="default">Provider default</option></select></span><span id="modelHint">Connect a model to get started</span></div><button type="submit" id="send" aria-label="Send message" disabled>↑</button></div></form>
+      <form id="chatForm" class="composer"><div id="chatAttachments" class="chat-attachments" aria-live="polite" data-no-i18n hidden></div><div id="dictationPanel" class="dictation-panel" hidden><div class="dictation-header"><span id="dictationWaveform" class="dictation-waveform" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></span><span id="dictationStatus" role="status"></span><button id="cancelDictation" type="button" class="text-button">Cancel dictation</button></div><div id="dictationPreview" class="dictation-preview" data-no-i18n></div></div><textarea id="prompt" rows="1" maxlength="30000" placeholder="What would you like to explore?" aria-label="Enter a message" required></textarea><div class="composer-bottom"><div class="composer-leading"><button id="attachChatFile" class="attach-chat-file" type="button" aria-label="Attach images" title="Attach PNG, JPEG or WebP images (up to 4 MB total)" hidden>＋</button><button id="createImage" class="create-image-button" type="button" aria-label="Create image" aria-pressed="false" hidden disabled><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="9" r="1.5"/><path d="m4 18 5-5 3 3 4-5 5 6"/></svg><span>Create image</span></button><span id="reasoningControl" class="reasoning-control" hidden><span class="reasoning-mark" aria-hidden="true"></span><select id="effort" aria-label="Reasoning effort" disabled><option value="default">Provider default</option></select></span><span id="modelHint">Connect a model to get started</span><select id="imageModel" class="image-model-select" aria-label="Image model" hidden disabled></select></div><div class="composer-actions"><button id="dictate" class="dictate-button" type="button" aria-label="Start dictation" aria-pressed="false" hidden disabled><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><g class="dictate-microphone"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M6 11v1a6 6 0 0 0 12 0v-1M12 18v3m-3 0h6"/></g><path class="dictate-check" d="m5 12 4 4L19 6"/></svg></button><button type="submit" id="send" aria-label="Send message" disabled>↑</button><button type="button" id="stopReply" aria-label="Stop generating" title="Stop generating" hidden></button><button id="startVoice" class="start-voice-button" type="button" aria-label="Start voice" aria-pressed="false" hidden disabled><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"><path class="start-voice-wave" d="M4 10v4m4-7v10m4-13v16m4-13v10m4-7v4"/><rect class="start-voice-stop" x="6.5" y="6.5" width="11" height="11" rx="2"/></svg></button></div></div></form>
       <p class="disclaimer">AI can make mistakes. Provider usage may incur charges.</p>
     </div>
   </main>
@@ -117,25 +123,8 @@
     <a class="desktop-details" href="downloads/">Installation details</a>
   </div>
 </dialog>
-<dialog id="intelligenceDialog" class="intelligence-dialog" aria-labelledby="intelligenceTitle" data-no-i18n>
-  <div class="intelligence-shell">
-    <header class="intelligence-header">
-      <span>Background reviews</span>
-      <button id="closeIntelligence" class="icon-button" type="button" aria-label="Close">×</button>
-    </header>
-    <h2 id="intelligenceTitle" tabindex="-1">What’s worth doing now?</h2>
-    <div id="intelligenceAction"></div>
-    <form id="intelligenceFeedback" hidden>
-      <label for="intelligenceFeedbackText"></label>
-      <textarea id="intelligenceFeedbackText" rows="3" maxlength="2000" required></textarea>
-      <div class="intelligence-controls"><button type="submit" id="intelligenceSendFeedback"></button></div>
-    </form>
-    <p id="intelligenceMessage" role="status" aria-live="polite"></p>
-    <div id="intelligenceDetails"></div>
-  </div>
-</dialog>
 <dialog id="modelLibrary" aria-labelledby="libraryTitle">
-    <div class="library-header"><div><span class="eyebrow">MODEL Vellrill</span><h2 id="libraryTitle">Find your model</h2><p id="libraryStats"></p></div><button id="closeLibrary" class="icon-button" aria-label="Close model library">×</button></div>
+    <div class="library-header"><div><h2 id="libraryTitle">Current models</h2><p id="libraryStats"></p></div><button id="closeLibrary" class="icon-button" aria-label="Close model library">×</button></div>
     <div class="library-layout"><aside class="library-filters">
       <label for="libraryDirection">Create with</label><select id="libraryDirection"><option value="general">General · text &amp; images</option><option value="image">Images</option><option value="video">Video</option><option value="voice">Voice</option></select>
     </aside><section class="library-content"><div class="library-results"><span id="resultCount" role="status"></span><span>Official APIs only</span></div><div id="modelCards" class="model-cards"></div><div class="pagination"><button id="prevPage">← Previous</button><span id="pageInfo"></span><button id="nextPage">Next →</button></div></section></div>
@@ -154,11 +143,66 @@
   <p id="setupError" class="error" role="alert" hidden></p>
   <div class="setup-actions"><button id="skipSetup" type="button" class="text-button">Set up later</button><div><button id="setupBack" type="button" hidden>Back</button><button id="setupNext" type="button">Next</button><button id="finishSetup" type="button" hidden>Start chatting</button></div></div>
 </dialog>
-<dialog id="accountDialog"><form id="accountForm"><h2>Sign in</h2><p>Registration is closed. For details, <a id="accountContactLink" href="https://www.zhongjiehuang.com/contact/">contact the developer</a>.</p><label>Email<input id="accountEmail" type="email" autocomplete="username" required></label><label>Password<input id="accountPassword" type="password" autocomplete="current-password" required></label><p id="accountError" role="alert"></p><button id="accountSubmit" type="submit">Sign in</button><button id="accountClose" type="button">Cancel</button></form></dialog><dialog id="accountSettings"><h2>Account settings</h2><p id="accountProfile"></p><details id="passwordSettings" class="account-disclosure"><summary>Change password</summary><form id="passwordForm"><label>Current password<input id="oldPassword" type="password" autocomplete="current-password" required></label><label>New password (12–256 characters)<input id="newPassword" type="password" autocomplete="new-password" minlength="12" maxlength="256" required></label><button type="submit">Change password</button></form></details><details id="keyVault" class="account-disclosure"><summary>API key vault</summary><p>Store multiple keys, choose the active key for each provider, or remove one. A key can only be stored once per account.</p><form id="keyForm"><label>Provider<select id="accountProvider"></select></label><label>Key name<input id="keyLabelInput" maxlength="120" required></label><label>New API key<input id="accountKey" type="password" autocomplete="off" required></label><button type="submit">Add and select key</button></form><div id="accountKeyList"></div></details><p id="settingsStatus" role="status"></p><button id="closeAccountSettings" type="button">Close</button></dialog><dialog id="importDialog"><h2>Import guest conversations?</h2><p>Guest conversations remain separate unless you choose to add them to this account.</p><label><input id="importCheck" type="checkbox"> Add guest conversations and their attachments to this account</label><p><button id="importConfirm" type="button">Continue</button></p></dialog><dialog id="libraryDialog" aria-labelledby="fileLibraryTitle">
+<dialog id="accountDialog" class="account-dialog" aria-labelledby="signInTitle">
+  <form id="accountForm">
+    <h2 id="signInTitle">Sign in</h2>
+    <p>Registration is closed. For details, <a id="accountContactLink" href="https://www.zhongjiehuang.com/contact/">contact the developer</a>.</p>
+    <label>Email<input id="accountEmail" type="email" autocomplete="username" autofocus required></label>
+    <label>Password<input id="accountPassword" type="password" autocomplete="current-password" required></label>
+    <p id="accountError" role="alert"></p>
+    <div class="account-dialog-actions"><button id="accountSubmit" type="submit">Sign in</button><button id="accountClose" type="button">Cancel</button></div>
+  </form>
+</dialog>
+<dialog id="personalizationDialog" class="account-dialog personalization-dialog" aria-labelledby="personalizationTitle">
+  <header class="account-dialog-header"><h2 id="personalizationTitle">Personalization</h2><button id="closePersonalization" class="icon-button" type="button" aria-label="Close">×</button></header>
+  <section id="memoryPanel" class="personalization-section" aria-labelledby="personalizationMemoryTitle"></section>
+  <section class="personalization-section" aria-labelledby="personalizationFeaturesTitle">
+    <h3 id="personalizationFeaturesTitle">Suggestions and search</h3>
+    <div class="personalization-row">
+      <div><label for="suggestedPrompts">Suggested prompts</label><p id="suggestedPromptsHelp">Show ideas based on recent chats and available Library files.</p></div>
+      <input id="suggestedPrompts" class="personalization-switch" type="checkbox" role="switch" aria-describedby="suggestedPromptsHelp" checked>
+    </div>
+    <div id="searchControls" class="personalization-row">
+      <div><label id="searchLabel" for="webSearch">Web search</label><p id="searchHelp" data-no-i18n>Let Murmwick automatically search the web for answers. Search may incur charges.</p></div>
+      <input id="webSearch" type="checkbox" class="personalization-switch" role="switch" aria-describedby="searchHelp" checked>
+    </div>
+    <div class="personalization-row">
+      <div><label for="librarySearch">Library search</label><p id="librarySearchHelp">Let Murmwick look for relevant text files in your Library when answering in chat.</p></div>
+      <input id="librarySearch" type="checkbox" class="personalization-switch" role="switch" aria-describedby="librarySearchHelp" checked>
+    </div>
+    <p class="personalization-note">These choices are saved in this browser.</p>
+    <p id="personalizationStatus" class="personalization-note" role="status"></p>
+  </section>
+  <section id="personalizationProfile" class="personalization-section" aria-labelledby="avatarTitle">
+    <h3 id="avatarTitle">Profile photo</h3>
+    <div class="account-avatar-row"><span id="personalizationAvatar" class="account-avatar" aria-hidden="true"></span><div>
+      <input id="accountAvatarFile" type="file" accept="image/jpeg,image/png,image/webp" hidden>
+      <button id="chooseAccountAvatar" type="button">Upload photo</button>
+      <button id="resetAccountAvatar" type="button" hidden>Use default avatar</button>
+      <p id="accountAvatarStatus" role="status"></p>
+    </div></div>
+  </section>
+</dialog>
+<dialog id="accountSettings" class="account-dialog" aria-labelledby="accountSettingsTitle"><h2 id="accountSettingsTitle">Settings</h2><p id="accountProfile"></p><details id="passwordSettings" class="account-disclosure"><summary>Change password</summary><form id="passwordForm"><label>Current password<input id="oldPassword" type="password" autocomplete="current-password" required></label><label>New password (12–256 characters)<input id="newPassword" type="password" autocomplete="new-password" minlength="12" maxlength="256" required></label><button type="submit">Change password</button></form></details><details id="keyVault" class="account-disclosure"><summary>API key vault</summary><p>Store multiple keys, choose the active key for each provider, or remove one. A key can only be stored once per account.</p><form id="keyForm"><label>Provider<select id="accountProvider"></select></label><label>Key name<input id="keyLabelInput" maxlength="120" required></label><label>New API key<input id="accountKey" type="password" autocomplete="off" required></label><button type="submit">Add and select key</button></form><div id="accountKeyList"></div></details><p id="settingsStatus" role="status"></p><div class="account-dialog-actions"><button id="accountLogout" type="button" hidden>Sign out</button><button id="closeAccountSettings" type="button">Close</button></div></dialog><dialog id="importDialog"><h2>Import guest conversations?</h2><p>Guest conversations remain separate unless you choose to add them to this account.</p><label><input id="importCheck" type="checkbox"> Add guest conversations and their attachments to this account</label><p><button id="importConfirm" type="button">Continue</button></p></dialog><dialog id="libraryDialog" aria-labelledby="fileLibraryTitle">
   <div class="file-library-shell">
     <header class="file-library-header"><div><h2 id="fileLibraryTitle">File library</h2><p id="libraryUsage"></p></div><div class="file-library-toolbar"><label class="file-library-search"><span aria-hidden="true">⌕</span><input id="fileLibrarySearch" type="search" maxlength="120" placeholder="Search files" aria-label="Search files"></label><button id="createLibraryFolder" class="file-library-new-folder" type="button">New folder</button><label class="file-library-upload">＋ <span>Upload files</span><input id="libraryUpload" type="file" multiple accept="image/png,image/jpeg,image/webp,audio/mpeg,audio/wav,audio/x-wav,audio/mp4,audio/webm,application/pdf,text/plain"></label><button id="closeFileLibrary" class="file-library-close" type="button" aria-label="Close file library">×</button></div></header>
     <div class="file-library-body"><nav class="file-library-nav" aria-label="File library views"><button id="fileLibraryAll" class="active" type="button" aria-pressed="true">All files</button><button id="fileLibraryTrash" type="button" aria-pressed="false">Trash</button><p>PNG, JPEG, WebP, audio, PDF and TXT · Up to 4 MiB per file</p></nav><section class="file-library-main"><div id="fileLibraryBreadcrumb" class="file-library-breadcrumb" hidden><button id="fileLibraryRoot" type="button">All files</button><span>›</span><strong id="fileLibraryFolderName"></strong></div><p id="libraryMessage" role="status"></p><div class="file-library-columns" aria-hidden="true"><span>Name</span><span>Added</span><span>Size</span><span></span></div><div id="libraryFiles" aria-busy="false"></div><nav class="file-library-pagination" aria-label="File pages"><button id="fileLibraryPrevious" type="button" disabled>← Previous</button><span id="fileLibraryPageInfo" aria-live="polite"></span><button id="fileLibraryNext" type="button" disabled>Next →</button></nav></section></div>
     <footer class="file-library-footer"><span id="fileLibrarySelection" aria-live="polite"></span><div class="file-library-footer-actions"><button id="trashSelectedFiles" type="button" disabled>Move selected to trash</button><button id="useLibraryFiles" type="button">Use selected in new chat</button></div></footer>
   </div>
-</dialog><section id="cookieNotice" class="cookie-notice" role="dialog" aria-labelledby="cookieTitle" aria-describedby="cookieDescription" hidden><div><h2 id="cookieTitle">Cookie settings</h2><p id="cookieDescription">Necessary cookies support sign-in and temporary sessions. This site does not currently use analytics or advertising cookies. Language preferences and a tab identifier are stored in your browser.</p><label><input type="checkbox" checked disabled> Necessary cookies (required)</label></div><button id="acceptCookies" type="button">Use necessary cookies</button></section></body>
+</dialog><section id="cookieNotice" class="cookie-notice" role="region" aria-labelledby="cookieTitle" aria-describedby="cookieDescription" hidden>
+  <h2 id="cookieTitle">Cookie settings</h2>
+  <p id="cookieDescription">We use necessary cookies for sign-in and temporary sessions. You can also let this browser remember your preferences. We use no analytics or advertising cookies.</p>
+  <div class="cookie-actions">
+    <button id="necessaryCookies" type="button">Necessary only</button>
+    <button id="acceptCookies" type="button">Accept all</button>
+    <button id="customizeCookies" class="cookie-customize" type="button" aria-expanded="false" aria-controls="cookieCategories">Customize</button>
+  </div>
+  <fieldset id="cookieCategories" hidden>
+    <legend>Cookie categories</legend>
+    <div class="cookie-category"><div><strong>Necessary cookies</strong><p>Keep sign-in, temporary sessions, and your cookie choice working.</p></div><span class="cookie-required">Always on</span></div>
+    <label class="cookie-category"><span><strong>Optional preferences</strong><small>Remember your language, layout, chat mode, and other site preferences on this browser.</small></span><input id="optionalCookies" type="checkbox"></label>
+    <button id="saveCookieSettings" type="button">Save settings</button>
+  </fieldset>
+  <p id="cookieStatus" role="status" hidden></p>
+</section></body>
 </html>

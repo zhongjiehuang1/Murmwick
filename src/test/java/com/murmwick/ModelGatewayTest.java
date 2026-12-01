@@ -6,6 +6,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -119,6 +120,28 @@ class ModelGatewayTest {
         assertTrue(ModelGateway.prepare(r,false).body.path("input").path(0).path("content").asText().contains("time zone: Z"));
         ObjectNode other=request("deepseek").put("model","deepseek-flash").put("webSearch",true);
         assertThrows(ModelGateway.Problem.class,()->ModelGateway.prepare(other,false));
+    }
+    @ParameterizedTest
+    @CsvSource({
+            "instant,chat-latest,none,standard",
+            "medium,gpt-6.2-sol,medium,standard",
+            "high,gpt-6.2-sol,high,standard",
+            "extra-high,gpt-6.2-sol,xhigh,standard",
+            "maximum,gpt-6.2-sol,max,standard",
+            "pro,gpt-6.2-astra,none,pro"
+    })
+    void homepageChatModesSetOfficialResponsesParameters(String mode, String model, String effort, String reasoningMode) throws Exception {
+        ObjectNode request = request("openai").put("chatMode", mode).put("model", model).put("webSearch", true);
+        ModelGateway.Prepared prepared = ModelGateway.prepare(request, true);
+        assertEquals("https://api.openai.com/v1/responses", prepared.uri.toString());
+        assertEquals(model, prepared.body.path("model").asText());
+        assertTrue(prepared.body.path("stream").asBoolean());
+        assertEquals("web_search", prepared.body.path("tools").path(0).path("type").asText());
+        JsonNode reasoning = prepared.body.path("reasoning");
+        assertEquals(effort, reasoning.path("effort").asText("none"));
+        assertEquals(reasoningMode, reasoning.path("mode").asText("standard"));
+        request.put("chatMode", "unknown");
+        assertThrows(ModelGateway.Problem.class, () -> ModelGateway.prepare(request, true));
     }
     @Test void officialSearchConfigurationsAreProviderSpecific() throws Exception {
         ObjectNode claude=request("anthropic").put("model","claude-fable-5-2").put("webSearch",true);assertEquals("web_search_20250305",ModelGateway.prepare(claude,true).body.path("tools").path(0).path("type").asText());

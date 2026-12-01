@@ -1,5 +1,4 @@
 (() => {
-  const key = 'murmwick.download.language';
   const toggle = document.getElementById('download-language');
   const fields = [...document.querySelectorAll('[data-text]')];
   const title = document.title;
@@ -38,8 +37,7 @@
     toggle.lang = useChinese ? 'en' : 'zh-CN';
     toggle.textContent = useChinese ? 'English' : '中文';
   }
-  let locale = 'en';
-  try { if (localStorage.getItem(key) === 'zh-CN') locale = 'zh-CN'; } catch { /* Browsing still works without storage. */ }
+  let locale = StarStore.preference('language', 'en') === 'zh' ? 'zh-CN' : 'en';
   render(locale);
   toggle.hidden = false;
   fetch('windows/preview/murmwick-windows.json', {cache: 'no-store'})
@@ -53,6 +51,6 @@
   toggle.addEventListener('click', () => {
     locale = locale === 'en' ? 'zh-CN' : 'en';
     render(locale);
-    try { localStorage.setItem(key, locale); } catch { /* Keep the selection for this page. */ }
+    StarStore.write('language', locale === 'zh-CN' ? 'zh' : 'en');
   });
 })();

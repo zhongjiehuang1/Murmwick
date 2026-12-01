@@ -3,7 +3,11 @@ package com.murmwick;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.*;
 import java.io.*;
+import java.net.SocketTimeoutException;
+import java.net.http.*;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.concurrent.*;
 import javax.net.ssl.HttpsURLConnection;
 
 /** Bounded upstream SSE parsing. Kimi continuation is returned only in the final structured result. */
@@ -12,22 +16,29 @@ final class ChatStream {
     interface ResponseHandler { void accept(int status,String type,InputStream input)throws IOException; }
     interface Transport { void call(ModelGateway.Prepared request,ResponseHandler response)throws IOException; }
     private final Transport transport;
-    ChatStream(){this(ChatStream::https);}
+    ChatStream(){this(null);}
     ChatStream(Transport transport){this.transport=transport;}
     void run(ModelGateway.Prepared p,Sink sink)throws IOException{
-        transport.call(p,(status,type,input)->{
+        run(p,sink,null);
+    }
+    void run(ModelGateway.Prepared p,Sink sink,ChatStreamStop stop)throws IOException{
+        Transport upstream=transport!=null?transport:(request,handler)->https(request,handler,stop);
+        upstream.call(p,(status,type,input)->{
             ModelGateway.checkStatus(p.provider,status);
             sink.emit("meta",ModelGateway.JSON.createObjectNode().put("endpoint",p.uri.toString()).put("provider",p.provider.id).put("model",p.model));
             if(type!=null&&type.toLowerCase().contains("application/json")){
                 byte[] bytes=input.readNBytes(2*1024*1024+1);if(bytes.length>2*1024*1024)throw bad("服务商响应过大。");
                 ObjectNode result=ModelGateway.decode(p,bytes);
-                sink.emit("delta",ModelGateway.JSON.createObjectNode().put("text",result.path("text").asText()));result.remove("text");sink.emit("done",result);return;
+                String text = result.remove("text").asText();
+                if (!text.isEmpty()) sink.emit("delta",ModelGateway.JSON.createObjectNode().put("text",text));
+                sink.emit("done",result);return;
             }
             if(type==null||!type.toLowerCase().contains("text/event-stream"))throw bad("服务商未返回可识别的流式响应。");
             State state=new State(p,sink);StringBuilder event=new StringBuilder();
+            long timeLimit=TimeUnit.SECONDS.toNanos(maxSeconds(p));
             try(BufferedReader reader=new BufferedReader(new InputStreamReader(new LimitedInput(input),StandardCharsets.UTF_8))){
                 String line;while((line=reader.readLine())!=null){
-                    if(System.nanoTime()-state.started>180_000_000_000L)throw bad("回复时间过长，已结束连接。");
+                    if(System.nanoTime()-state.started>timeLimit)throw bad("回复时间过长，已结束连接。");
                     if(line.isEmpty()){
                         if(event.length()>0){state.event(event.toString());event.setLength(0);}
                         if(state.done)break;
@@ -40,8 +51,9 @@ final class ChatStream {
             }
             if(event.length()>0&&!state.done)state.event(event.toString());
             if(!state.done&&!state.finished)throw bad("流式连接提前中断，已收到的文字已保留。");
-            if(state.characters==0)throw bad("服务商未返回文本，可能触发内容过滤或模型不支持文本对话。");
+            if(state.characters==0 && !state.outputLimited)throw bad("服务商未返回文本，可能触发内容过滤或模型不支持文本对话。");
             ObjectNode result=ModelGateway.JSON.createObjectNode().put("provider",p.provider.id).put("model",p.model);
+            if(state.outputLimited)result.put("outputLimited",true);
             if(p.provider.id.equals("moonshot")&&KimiContext.supportsModel(p.model)) {
                 if(state.contextUnavailable || state.providerReasoning.isEmpty() || state.providerReasoning.toString().isBlank())result.put("continuationUnavailable",true);
                 else result.putObject("providerReasoning").put("provider","moonshot").put("model",p.model).put("content",state.providerReasoning.toString());
@@ -52,10 +64,13 @@ final class ChatStream {
             sink.emit("done",result);
         });
     }
+    private static int maxSeconds(ModelGateway.Prepared p){
+        return p.responses&&"max".equals(p.body.path("reasoning").path("effort").asText())?300:180;
+    }
     static final class State {
         final ModelGateway.Prepared p;final Sink sink;final long started=System.nanoTime();long lastSent=started;
         final ObjectNode usage=ModelGateway.JSON.createObjectNode(),details=ModelGateway.JSON.createObjectNode();
-        int characters,summaryCharacters;boolean done,finished,contextUnavailable;String warning="";
+        int characters,summaryCharacters;boolean done,finished,contextUnavailable,outputLimited;String warning="";
         final StringBuilder providerReasoning=new StringBuilder();
         State(ModelGateway.Prepared p,Sink sink){this.p=p;this.sink=sink;}
         void text(String value)throws IOException{
@@ -64,7 +79,7 @@ final class ChatStream {
         }
         void finish(String reason){
             if(reason.isEmpty())return;finished=true;
-            if(reason.equals("length")||reason.equals("max_tokens")||reason.equals("MAX_TOKENS"))warning="已达到模型输出上限，回复可能未完整。";
+            if(reason.equals("length")||reason.equals("max_tokens")||reason.equals("MAX_TOKENS"))warning=ModelGateway.OUTPUT_LIMIT_WARNING;
             else if(reason.equals("content_filter")||reason.equals("SAFETY")||reason.equals("REFUSAL"))warning="部分内容被调用平台的安全规则截断。";
         }
         void event(String data)throws IOException{
@@ -89,7 +104,10 @@ final class ChatStream {
                         if(part.path("type").asText().equals("output_text"))text(part.path("text").asText());
                         if(part.path("type").asText().equals("refusal"))text(part.path("refusal").asText());
                     }
-                    if(type.equals("response.incomplete"))warning="模型返回了未完成的回复，已保留收到的文字。";
+                    if(type.equals("response.incomplete")){
+                        outputLimited=ModelGateway.reachedOutputLimit(r);
+                        warning=outputLimited?ModelGateway.OUTPUT_LIMIT_WARNING:"模型返回了未完成的回复，已保留收到的文字。";
+                    }
                     done=true;
                 }
             }else if(p.provider.protocol.equals("anthropic")){
@@ -126,7 +144,8 @@ final class ChatStream {
         public int read()throws IOException{if(remaining<=0)throw bad("流式响应过大。");int n=in.read();if(n>=0)remaining--;return n;}
         public int read(byte[] b,int off,int len)throws IOException{if(remaining<=0)throw bad("流式响应过大。");int n=in.read(b,off,Math.min(len,remaining));if(n>0)remaining-=n;return n;}
     }
-    static void https(ModelGateway.Prepared p,ResponseHandler handler)throws IOException{
+    private static void https(ModelGateway.Prepared p,ResponseHandler handler,ChatStreamStop stop)throws IOException{
+        if(stop!=null){cancellableHttps(p,handler,stop);return;}
         ApiRoutes.requireOfficial(p.uri);ProviderOperations.beforeExternal();
         HttpsURLConnection c=(HttpsURLConnection)p.uri.toURL().openConnection();
         c.setRequestMethod("POST");c.setConnectTimeout(15000);c.setReadTimeout(90000);c.setInstanceFollowRedirects(false);
@@ -138,4 +157,29 @@ final class ChatStream {
             try(InputStream in=c.getInputStream()){handler.accept(status,c.getContentType(),in);}
         }finally{c.disconnect();}
     }
+    private static void cancellableHttps(ModelGateway.Prepared p,ResponseHandler handler,ChatStreamStop stop)throws IOException{
+        ApiRoutes.requireOfficial(p.uri);
+        var request=HttpRequest.newBuilder(p.uri).timeout(Duration.ofSeconds(90))
+            .POST(HttpRequest.BodyPublishers.ofByteArray(ModelGateway.JSON.writeValueAsBytes(p.body)));
+        p.headers.forEach(request::header);request.setHeader("Accept","text/event-stream");
+        stop.check();ProviderOperations.beforeExternal();stop.check();
+        var pending=ProviderTransportPolicy.client().sendAsync(request.build(),HttpResponse.BodyHandlers.ofInputStream());
+        stop.attach(()->pending.cancel(true));
+        var deadline=new CompletableFuture<Void>();
+        try{
+            var response=pending.get(90,TimeUnit.SECONDS);
+            try(InputStream input=response.body()){
+                stop.attach(()->close(input));
+                deadline.orTimeout(maxSeconds(p),TimeUnit.SECONDS).whenComplete((ignored,failed)->{if(failed!=null)close(input);});
+                stop.check();
+                handler.accept(response.statusCode(),response.headers().firstValue("Content-Type").orElse(null),input);
+            }
+        }catch(InterruptedException interrupted){
+            Thread.currentThread().interrupt();throw new IOException("Provider stream interrupted",interrupted);
+        }catch(TimeoutException timeout){throw new SocketTimeoutException("Provider stream did not start in time");}
+        catch(CancellationException stopped){throw new IOException("Provider stream cancelled",stopped);}
+        catch(ExecutionException failed){if(failed.getCause() instanceof IOException io)throw io;throw new IOException("Provider stream failed",failed.getCause());}
+        finally{deadline.complete(null);pending.cancel(true);}
+    }
+    private static void close(InputStream input){try{input.close();}catch(IOException ignored){}}
 }

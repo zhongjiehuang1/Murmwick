@@ -42,7 +42,8 @@ test('library only filters by creation direction and the service wizard retains 
  assert.deepEqual([...filters.matchAll(/<select id="([^"]+)"/g)].map(match=>match[1]),['libraryDirection']);
  assert.doesNotMatch(filters,/catalog-notice|<details\b|Model manufacturer|More filters|resetFilters/i);
  assert(fs.readFileSync(path.join(web,'experience.js'),'utf8').includes("t('连接服务')"));
- assert(source.includes('目前仅支持 OpenAI。'));
+ assert.match(html,/<h2 id="libraryTitle">Current models<\/h2>/);
+ assert(source.includes('Murmwick 当前支持的 OpenAI 聊天、图片和实时语音模型。'));
 });
 
 test('defaults are explicit, order independent, and never override a saved usable choice',()=>{
@@ -50,7 +51,7 @@ test('defaults are explicit, order independent, and never override a saved usabl
  const ctx=vm.createContext({catalog,t:x=>x});vm.runInContext(source.slice(source.indexOf('function primaryDirection('),source.indexOf('function selectProvider(')),ctx);
  assert.equal(vm.runInContext("preferredModelId('openai','general',directionModels('general').filter(m=>m.provider==='openai'))",ctx),'gpt-6.2-sol');
  assert.equal(vm.runInContext("preferredModelId('openai','image',directionModels('image').filter(m=>m.provider==='openai'))",ctx),'gpt-image-2.6-flare');
- assert.equal(vm.runInContext("preferredModelId('openai','voice',directionModels('voice').filter(m=>m.provider==='openai'))",ctx),'gpt-realtime-2.1-mini');
+ assert.equal(vm.runInContext("preferredModelId('openai','voice',directionModels('voice').filter(m=>m.provider==='openai'))",ctx),'gpt-live-1.1');
  assert.equal(vm.runInContext("preferredModelId('openai','general',directionModels('general').filter(m=>m.provider==='openai'),'gpt-6.2-astra')",ctx),'gpt-6.2-astra');
  assert.equal(vm.runInContext("preferredModelId('openai','voice',directionModels('voice').filter(m=>m.provider==='openai'),'gpt-transcribe')",ctx),'gpt-transcribe');
  assert.equal(vm.runInContext("preferredModelId('openai','general',directionModels('general').filter(m=>m.provider==='openai').reverse())",ctx),'gpt-6.2-sol');
@@ -63,7 +64,7 @@ test('old saved batch model falls back to normal chat when the workspace starts'
  const controls={provider:{value:'openai'},modelDirection:direction,libraryDirection:library,model:{value:'',replaceChildren(){this.value='';},append(){}},directionNotice:{},apiKey:{},toggleKey:{setAttribute(){}}};
  const settings=new Map([['openai','gpt-6.2-sol:batch']]),directionSettings=new Map([['openai|more','gpt-6.2-sol:batch']]);let configured;
  const ctx=vm.createContext({catalog,providers:catalog.providers,settings,directionSettings,keys:new Map(),language:'en',t:x=>x,showError(){},configureModel(){configured=controls.model.value;},selectedModel(){return catalog.models.find(m=>m.provider==='openai'&&m.id===controls.model.value);},$:id=>controls[id],document:{createElement(){return {append(){}}}},Option:function(label,value){this.value=value;}});
- vm.runInContext(source.slice(source.indexOf('function primaryDirection('),source.indexOf('function configureModel()')),ctx);
+ vm.runInContext(source.slice(source.indexOf('function primaryDirection('),source.indexOf('function configureModel(')),ctx);
  vm.runInContext("selectProvider(settings.get('openai'))",ctx);
  assert.equal(direction.value,'general');assert.equal(configured,'gpt-6.2-sol');assert.equal(settings.get('openai'),'gpt-6.2-sol');
 });

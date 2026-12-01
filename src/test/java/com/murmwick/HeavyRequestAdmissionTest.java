@@ -22,6 +22,59 @@ class HeavyRequestAdmissionTest {
     private HttpServletRequest request(String path,String body)throws Exception{return request(path,new ByteArrayInputStream(body.getBytes(StandardCharsets.UTF_8)));}
     private void free(){var lease=ProviderAdmission.tryEnter();assertNotNull(lease);lease.close();}
     private String login(String id){return ModelGateway.JSON.createObjectNode().put("action","login").put("email","unknown@example.test").put("password","synthetic-test-only-password").put("operationId",id).toString();}
+    @Test void signedInSmallChatSaveHasOneSlotIndependentOfHeavyWork()throws Exception {
+        String path="/api/workspace",email="user@example.test";
+        var body=ModelGateway.JSON.createObjectNode().put("action","saveChat").put("expectedEmail",email)
+            .put("operationId",UUID.randomUUID().toString()).put("id","synthetic-chat").put("title","Synthetic chat").put("revision",1);
+        body.putObject("data").putArray("messages").addObject().put("role","assistant").put("content","Local test reply");
+        try(var heavy=ProviderAdmission.tryEnter();var f=new AtomicTransactionsTest.Fixture()){
+            assertNotNull(heavy);
+            var session=mock(HttpSession.class);
+            var attributes=Map.of("murmwick.account.id",1L,"murmwick.account.email",email,
+                "murmwick.account.generation",f.generation,"murmwick.account.hash",f.accountHash);
+            when(session.getAttribute(anyString())).thenAnswer(i->attributes.get(i.getArgument(0)));
+            when(session.getAttributeNames()).thenAnswer(i->Collections.enumeration(attributes.keySet()));
+            var initial=request(path,body.toString());when(initial.getSession(false)).thenReturn(session);
+            try(var slot=HeavyRequestBody.read(initial,6*1024*1024,path)){
+                var concurrent=request(path,body.toString());when(concurrent.getSession(false)).thenReturn(session);
+                var refusal=new AtomicTransactionsTest.Capture();
+                AtomicHttp.run(concurrent,refusal.response,(a,b)->fail("Busy chat save reached handler"),f.db,f.p,()->{},f.files::transientCapacity);
+                assertEquals(429,refusal.status.get());
+                var result=ModelGateway.JSON.readTree(refusal.bytes.toByteArray());
+                assertEquals("CHAT_SAVE_BUSY",result.path("code").asText());
+                assertEquals("NOT_STARTED",result.path("operationState").asText());
+            }
+            var outsider=request(path,body.deepCopy().put("expectedEmail","other@example.test").toString());
+            when(outsider.getSession(false)).thenReturn(session);
+            var unknown=request(path,body.deepCopy().put("extra",true).toString());when(unknown.getSession(false)).thenReturn(session);
+            var oversized=request(path,body.toString()+" ".repeat(HeavyRequestBody.SMALL_LIMIT));when(oversized.getSession(false)).thenReturn(session);
+            for(var invalid:List.of(outsider,unknown,oversized)){
+                assertEquals("MEMORY_BUSY",assertThrows(StorageFailure.class,()->HeavyRequestBody.read(invalid,6*1024*1024,path)).code);
+            }
+            try(var connection=f.connection();var insert=connection.prepareStatement(
+                    "INSERT INTO conversations(user_id,chat_id,title,payload,revision) VALUES(1,'synthetic-chat','Previous','{}',1)")){
+                insert.executeUpdate();
+            }
+            var config=java.nio.file.Files.createTempFile("murmwick-chat-save-",".properties");
+            String previous=System.getProperty("murmwick.account.config");
+            try{
+                try(var out=java.nio.file.Files.newOutputStream(config)){f.p.store(out,"Synthetic local-only configuration");}
+                System.setProperty("murmwick.account.config",config.toString());
+                var save=request(path,body.toString());when(save.getSession(false)).thenReturn(session);
+                var saved=new AtomicTransactionsTest.Capture();
+                AtomicHttp.run(save,saved.response,(a,b)->new WorkspaceServlet().doPost((HttpServletRequest)a,(HttpServletResponse)b),f.db,f.p,()->{},f.files::transientCapacity);
+                assertEquals(200,saved.status.get(),saved.bytes.toString());
+                var result=ModelGateway.JSON.readTree(saved.bytes.toByteArray());
+                assertEquals(2,result.path("revision").asInt());
+                assertEquals("COMMITTED",result.path("operationState").asText());
+            }finally{
+                if(previous==null)System.clearProperty("murmwick.account.config");else System.setProperty("murmwick.account.config",previous);
+                java.nio.file.Files.deleteIfExists(config);
+            }
+            assertNull(ProviderAdmission.tryEnter());
+        }
+        free();
+    }
     @Test void signedInStandardChatPageWaitsForTheSameHeavyPermit() throws Exception {
         String path="/api/workspace",email="user@example.test";
         String page=ModelGateway.JSON.createObjectNode().put("action","listChats").put("expectedEmail",email)

@@ -3,7 +3,7 @@ const {test}=require('node:test');const assert=require('node:assert/strict');con
 function setup(window={}){
  const handlers={},pending=[];
  class Node{constructor(tag){this.tag=tag;this.children=[];this.listeners={};this._text='';this.id='';this.open=false;}set textContent(value){this._text=String(value);this.children=[];}get textContent(){return this._text+this.children.map(c=>typeof c==='string'?c:c.textContent).join('');}append(...items){this.children.push(...items);}replaceChildren(...items){this._text='';this.children=[...items];}insertBefore(node){this.children.push(node);}before(node){root.children.push(node);}setAttribute(){}addEventListener(name,fn){(this.listeners[name]??=[]).push(fn);}fire(name){for(const fn of this.listeners[name]||[])fn();}}
- const root=new Node('root'),settings=new Node('dialog'),close=new Node('button'),form=new Node('form');settings.id='accountSettings';close.id='closeAccountSettings';form.id='chatForm';root.append(settings,close,form);
+ const root=new Node('root'),settings=new Node('dialog'),close=new Node('button'),form=new Node('form');settings.id='personalizationDialog';close.id='closePersonalization';form.id='chatForm';const panel=new Node('section');panel.id='memoryPanel';settings.append(panel,close);root.append(settings,form);
  function find(node,id){if(node.id===id)return node;for(const child of node.children||[]){if(typeof child==='string')continue;const value=find(child,id);if(value)return value;}return null;}
  const document={createElement:tag=>new Node(tag),createTextNode:text=>text,getElementById:id=>find(root,id),addEventListener(name,fn){(handlers[name]??=[]).push(fn);},fire(name){for(const fn of handlers[name]||[])fn();}};
  const ctx={document,accountEmail:'a@example.test',accountIdentityRevision:1,language:'en',window,errorText:x=>x,workspaceRequest:()=>new Promise((resolve,reject)=>pending.push({resolve,reject}))};vm.createContext(ctx);vm.runInContext(fs.readFileSync(path.join(__dirname,'../../main/webapp/memory.js'),'utf8'),ctx);return {ctx,document,settings,root,pending};
@@ -19,9 +19,11 @@ test('memory summary uses saved entries and discards a result when the account c
   selectedModel:()=>({provider:'openai',id:'image-model'}),
   StarProviderOperations:{request(kind,payload,options){request={kind,payload,options};return pending;},observe(){},acknowledge(){}}
  });
- x.document.fire('murmwick:account-settings-opening');x.settings.open=true;
+ x.document.fire('murmwick:personalization-opening');x.settings.open=true;
  x.pending.shift().resolve({enabled:false,revision:4,memories:[{id:'1',text:'prefers short explanations'}]});await tick();
- const summaryButton=x.document.getElementById('memoryPanel').children.find(node=>node.textContent==='Generate memory summary');
+ x.document.getElementById('manageMemory').onclick();
+ assert.equal(x.document.getElementById('memoryManagement').hidden,false);
+ const summaryButton=x.document.getElementById('memoryManagement').children.find(node=>node.textContent==='Generate memory summary');
  const generating=summaryButton.onclick();
  assert.equal(request.kind,'memory-summary');assert.equal(request.options.endpoint,'run');
  assert.equal(request.payload.webSearch,false);assert.equal(request.payload.model,'summary-model');
@@ -38,22 +40,22 @@ test('a generated summary is shown and invalidated by a new memory revision',asy
   preferredModelId:()=> 'summary-model',selectedModel:()=>null,
   StarProviderOperations:{async request(){return {operationId:'id',response:{ok:true,async json(){return {operationState:'COMPLETED',text:'prefers diagrams'};}}};},observe(){},acknowledge(){}}
  });
- x.document.fire('murmwick:account-settings-opening');
+ x.document.fire('murmwick:personalization-opening');
  x.pending.shift().resolve({enabled:true,revision:3,memories:[{id:'1',text:'likes flowcharts'}]});await tick();
- await x.document.getElementById('memoryPanel').children.find(node=>node.textContent==='Generate memory summary').onclick();
+ await x.document.getElementById('memoryManagement').children.find(node=>node.textContent==='Generate memory summary').onclick();
  assert.match(x.root.textContent,/Refresh memory summary.*prefers diagrams/);
  const refreshing=vm.runInContext('StarMemory.refresh()',x.ctx);
  x.pending.shift().resolve({enabled:true,revision:4,memories:[{id:'1',text:'likes short notes'}]});await refreshing;
  assert.doesNotMatch(x.root.textContent,/prefers diagrams/);
 });
 test('account switch and failed reopening never leave the previous account memory visible',async()=>{
- const x=setup();x.document.fire('murmwick:account-settings-opening');x.settings.open=true;x.pending.shift().resolve({enabled:true,revision:1,memories:[{id:'1',text:'private A'}]});await tick();assert.match(x.root.textContent,/private A/);
+ const x=setup();x.document.fire('murmwick:personalization-opening');x.settings.open=true;x.pending.shift().resolve({enabled:true,revision:1,memories:[{id:'1',text:'private A'}]});await tick();assert.match(x.root.textContent,/private A/);
  x.ctx.accountEmail='b@example.test';x.ctx.accountIdentityRevision=2;x.document.fire('murmwick:account-changed');assert.doesNotMatch(x.root.textContent,/private A/);
- x.document.fire('murmwick:account-settings-opening');assert.doesNotMatch(x.root.textContent,/private A/);x.pending.shift().reject(Error('offline'));await tick();assert.doesNotMatch(x.root.textContent,/private A/);assert.match(x.root.textContent,/offline/);
+ x.document.fire('murmwick:personalization-opening');assert.doesNotMatch(x.root.textContent,/private A/);x.pending.shift().reject(Error('offline'));await tick();assert.doesNotMatch(x.root.textContent,/private A/);assert.match(x.root.textContent,/offline/);
 });
 test('close and account changes discard delayed results even after reopening',async()=>{
- const x=setup();x.document.fire('murmwick:account-settings-opening');x.settings.open=true;const a=x.pending.shift();x.document.fire('murmwick:account-settings-closing');x.settings.open=false;assert.doesNotMatch(x.root.textContent,/private A/);
- x.ctx.accountEmail='b@example.test';x.ctx.accountIdentityRevision=2;x.document.fire('murmwick:account-changed');x.document.fire('murmwick:account-settings-opening');x.settings.open=true;const b=x.pending.shift();b.resolve({enabled:true,revision:1,memories:[{id:'2',text:'private B'}]});await tick();a.resolve({enabled:true,revision:1,memories:[{id:'1',text:'private A'}]});await tick();assert.match(x.root.textContent,/private B/);assert.doesNotMatch(x.root.textContent,/private A/);
+ const x=setup();x.document.fire('murmwick:personalization-opening');x.settings.open=true;const a=x.pending.shift();x.document.fire('murmwick:account-settings-closing');x.settings.open=false;assert.doesNotMatch(x.root.textContent,/private A/);
+ x.ctx.accountEmail='b@example.test';x.ctx.accountIdentityRevision=2;x.document.fire('murmwick:account-changed');x.document.fire('murmwick:personalization-opening');x.settings.open=true;const b=x.pending.shift();b.resolve({enabled:true,revision:1,memories:[{id:'2',text:'private B'}]});await tick();a.resolve({enabled:true,revision:1,memories:[{id:'1',text:'private A'}]});await tick();assert.match(x.root.textContent,/private B/);assert.doesNotMatch(x.root.textContent,/private A/);
  x.settings.open=false;x.settings.fire('close');assert.doesNotMatch(x.root.textContent,/private B/);
 });
 test('background memory updates are visible and stale account results cannot change the status',async()=>{
@@ -84,8 +86,8 @@ test('a saved web edit survives disconnect and reconciles on the online event',a
   assert.equal(body.action,'editMemory');assert.equal(body.memoryRevision,revision);
   website=body.text;revision++;return {revision};
  };
- x.document.fire('murmwick:account-settings-opening');x.settings.open=true;await tick();
- const list=x.document.getElementById('memoryPanel').children.find(n=>n.tag==='ul');
+ x.document.fire('murmwick:personalization-opening');x.settings.open=true;await tick();
+ const list=x.document.getElementById('memoryManagement').children.find(n=>n.tag==='ul');
  online=false;list.children[0].children.find(n=>n.textContent==='Edit').onclick();await tick();
  assert.equal(website,'practice with text');assert.match(x.root.textContent,/practice with tables/);
  assert.equal(storage.size,1);

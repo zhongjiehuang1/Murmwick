@@ -14,7 +14,7 @@ class AdvancedGatewayTest {
     MediaGateway.Response response(String body){return new MediaGateway.Response(200,"application/json",body.getBytes(StandardCharsets.UTF_8));}
     @Test void officialRealtimeModelsHaveCompatibleConfig(){
         int count=0;for(JsonNode m:Catalog.DATA.path("models"))if(Catalog.contains(m.path("categories"),"realtime")){
-            if(m.path("id").asText().equals("gpt-live-1"))continue;
+            if(ApiRoutes.liveVoice(m.path("id").asText()))continue;
             count++;JsonNode e=RealtimeBridge.sessionConfig(m,"");JsonNode input=e.path("session").path("audio").path("input");assertEquals(24000,input.path("format").path("rate").asInt());assertTrue(input.path("noise_reduction").isNull());
             boolean transcription=!Catalog.contains(m.path("outputs"),"audio");assertEquals(transcription?"transcription":"realtime",e.path("session").path("type").asText());assertEquals(transcription,input.has("transcription"));if(!transcription){assertEquals("semantic_vad",input.path("turn_detection").path("type").asText());assertEquals("medium",input.path("turn_detection").path("eagerness").asText());assertTrue(input.path("turn_detection").path("create_response").asBoolean());assertTrue(input.path("turn_detection").path("interrupt_response").asBoolean());}
         }assertTrue(count>=2);assertNotNull(Catalog.find("openai","gpt-realtime-2.1"));assertNotNull(Catalog.find("openai","gpt-realtime-2.1-mini"));
@@ -30,6 +30,151 @@ class AdvancedGatewayTest {
         incoming.get().accept("{\"type\":\"session.input_audio.muted\",\"client_event_id\":\"mute_1\"}");assertTrue(down.stream().anyMatch(s->s.contains("mute_1")));
         incoming.get().accept("{\"type\":\"session.output_transcript.delta\",\"delta\":\"hello\",\"start_ms\":1,\"end_ms\":20,\"secret\":\"private\"}");assertTrue(down.stream().anyMatch(s->s.contains("hello")));assertFalse(String.join("",down).contains("private"));
         bridge.receive("{\"type\":\"murmwick.close\"}");assertEquals("session.close",ModelGateway.JSON.readTree(up.get(3)).path("type").asText());assertNull(uncertain.get());incoming.get().accept("{\"type\":\"session.closed\",\"reason\":\"close_requested\"}");assertEquals(Boolean.FALSE,uncertain.get());assertTrue(down.stream().anyMatch(s->s.contains("murmwick.closed")));
+    }
+    @Test void liveVoice11DelegatesComplexRequestsToIndependentResponsesModel() throws Exception {
+        List<String> upstream = new ArrayList<>(), downstream = new ArrayList<>();
+        AtomicReference<Consumer<String>> incoming = new AtomicReference<>();
+        RealtimeBridge bridge = new RealtimeBridge(new RealtimeBridge.Downstream() {
+            public CompletionStage<Void> send(String value) { downstream.add(value); return CompletableFuture.completedFuture(null); }
+            public void close() {}
+        }, (model, key, receive, closed, failed) -> {
+            assertEquals("gpt-live-1.1", model);
+            incoming.set(receive);
+            return CompletableFuture.completedFuture(new RealtimeBridge.Socket() {
+                public CompletionStage<Void> send(String value) { upstream.add(value); return CompletableFuture.completedFuture(null); }
+                public void close() {}
+            });
+        });
+        bridge.receive("{\"type\":\"murmwick.connect\",\"provider\":\"openai\",\"model\":\"gpt-live-1.1\",\"apiKey\":\"test-key\",\"effort\":\"xhigh\"}");
+        JsonNode session = ModelGateway.JSON.readTree(upstream.get(0)).path("session");
+        assertEquals("wss://api.openai.com/v1/live/sessions", ApiRoutes.realtime("gpt-live-1.1"));
+        assertEquals("gpt-live-1.1", session.path("model").asText());
+        assertTrue(session.path("instructions").asText().contains("multi-step reasoning"));
+        JsonNode backend = session.path("delegation").path("responses");
+        assertEquals("gpt-6.2-sol", backend.path("model").asText());
+        assertEquals("medium", backend.path("reasoning").path("effort").asText());
+        assertFalse(backend.has("tools"));
+        incoming.get().accept("{\"type\":\"session.started\"}");
+        incoming.get().accept("{\"type\":\"session.delegation.created\",\"delegation\":{\"id\":\"d1\"}}");
+        incoming.get().accept("{\"type\":\"response.event\",\"delegation_id\":\"d1\",\"event\":{\"type\":\"response.completed\"}}");
+        assertTrue(downstream.stream().anyMatch(value -> value.contains("murmwick.live_reasoning") && value.contains("thinking")));
+        assertTrue(downstream.stream().anyMatch(value -> value.contains("murmwick.live_reasoning") && value.contains("completed")));
+    }
+    @Test void liveVoice11AppliesTheHomepageModeWithoutChangingTheVoice() throws Exception {
+        String[][] choices = {
+                {"instant", "chat-latest", ""},
+                {"medium", "gpt-6.2-sol", "medium"},
+                {"high", "gpt-6.2-sol", "high"},
+                {"extra-high", "gpt-6.2-sol", "xhigh"},
+                {"unknown", "", ""}
+        };
+        for (String[] choice : choices) {
+            List<String> sent = new ArrayList<>();
+            RealtimeBridge bridge = new RealtimeBridge(new RealtimeBridge.Downstream() {
+                public CompletionStage<Void> send(String text) { return CompletableFuture.completedFuture(null); }
+                public void close() {}
+            }, (model, key, receive, closed, failed) -> {
+                assertEquals("gpt-live-1.1", model);
+                return CompletableFuture.completedFuture(new RealtimeBridge.Socket() {
+                    public CompletionStage<Void> send(String text) { sent.add(text); return CompletableFuture.completedFuture(null); }
+                    public void close() {}
+                });
+            });
+            bridge.receive(ModelGateway.JSON.createObjectNode().put("type", "murmwick.connect")
+                    .put("provider", "openai").put("model", "gpt-live-1.1").put("apiKey", "test-key")
+                    .put("voice", "marin").put("chatMode", choice[0]).put("webSearch", true).toString());
+            if (choice[1].isEmpty()) {
+                assertTrue(sent.isEmpty(), "An invalid mode must not connect to the provider");
+                continue;
+            }
+            assertEquals(1, sent.size(), choice[0]);
+            JsonNode session = ModelGateway.JSON.readTree(sent.get(0)).path("session");
+            assertEquals("gpt-live-1.1", session.path("model").asText());
+            assertEquals("marin", session.path("audio").path("output").path("voice").asText());
+            JsonNode backend = session.path("delegation").path("responses");
+            assertEquals(choice[1], backend.path("model").asText(), choice[0]);
+            assertEquals(choice[2], backend.path("reasoning").path("effort").asText(), choice[0]);
+            assertEquals(choice[2].isEmpty(), !backend.has("reasoning"), choice[0]);
+            assertFalse(backend.path("reasoning").has("mode"));
+            assertEquals("web_search", backend.path("tools").path(0).path("type").asText());
+            assertTrue(session.path("instructions").asText().contains(choice[1]));
+            bridge.close(false);
+        }
+    }
+    @Test void liveProUsesTextProAndReportsProviderModeAfterTheVoiceAcceptsTheResult() throws Exception {
+        List<String> up = new CopyOnWriteArrayList<>(), down = new CopyOnWriteArrayList<>();
+        var commentary = new CompletableFuture<JsonNode>();
+        AtomicInteger calls = new AtomicInteger();
+        ModelGateway gateway = new ModelGateway((uri, headers, body) -> {
+            JsonNode request = ModelGateway.JSON.readTree(body);
+            assertEquals("https://api.openai.com/v1/responses", uri.toString());
+            assertEquals("gpt-6.2-astra", request.path("model").asText());
+            assertEquals("pro", request.path("reasoning").path("mode").asText());
+            assertFalse(request.path("reasoning").has("effort"));
+            assertEquals("Explain the result for seven steps.", request.path("input").get(request.path("input").size()-1).path("content").asText());
+            assertEquals("web_search", request.path("tools").path(0).path("type").asText());
+            calls.incrementAndGet();
+            return new ModelGateway.Reply(200, """
+                {"status":"completed","model":"gpt-6.2-astra-2026-11-23","reasoning":{"mode":"pro"},
+                 "output":[{"type":"message","content":[
+                   {"type":"output_text","text":"The checked result is 42.",
+                    "annotations":[{"type":"url_citation","url":"https://example.com/result","title":"Source"}]}]}]}
+                """.getBytes(StandardCharsets.UTF_8));
+        });
+        RealtimeBridge.Operation operation = new RealtimeBridge.Operation() {
+            public void start(JsonNode input) {}
+            public AutoCloseable enter() { return () -> {}; }
+            public void verify() {}
+            public void end(boolean uncertain) {}
+            public String id() { return null; }
+            public String durability() { return null; }
+        };
+        RealtimeBridge bridge = new RealtimeBridge(new RealtimeBridge.Downstream() {
+            public CompletionStage<Void> send(String text) { down.add(text); return CompletableFuture.completedFuture(null); }
+            public void close() {}
+        }, (model, key, incoming, closed, failed) -> {
+            assertEquals("gpt-live-1.1", model);
+            return CompletableFuture.completedFuture(new RealtimeBridge.Socket() {
+                public CompletionStage<Void> send(String frame) {
+                    up.add(frame);
+                    if (frame.contains("session.commentary.append")) {
+                        try { commentary.complete(ModelGateway.JSON.readTree(frame)); }
+                        catch (Exception error) { commentary.completeExceptionally(error); }
+                    }
+                    return CompletableFuture.completedFuture(null);
+                }
+                public void close() {}
+            });
+        }, operation, (key, query, zone) -> null, Runnable::run, gateway::chatForLivePro, Runnable::run, 8000);
+
+        bridge.receive("""
+            {"type":"murmwick.connect","provider":"openai","model":"gpt-live-1.1","apiKey":"test-key",
+             "voice":"marin","chatMode":"pro","webSearch":true,"visualExplanations":true}
+            """);
+        JsonNode session = ModelGateway.JSON.readTree(up.get(0)).path("session");
+        assertEquals("gpt-live-1.1", session.path("model").asText());
+        assertEquals("marin", session.path("audio").path("output").path("voice").asText());
+        assertEquals("client", session.path("delegation").path("type").asText());
+        assertFalse(session.path("delegation").has("responses"));
+        assertTrue(session.path("instructions").asText().contains("gpt-6.2-astra"));
+        bridge.receiveUpstream("{\"type\":\"session.started\"}");
+        bridge.receiveUpstream("{\"type\":\"session.input_transcript.delta\",\"delta\":\"Explain the result\",\"start_ms\":100,\"end_ms\":900}");
+        String delegation = "{\"type\":\"session.delegation.created\",\"offset_ms\":1200,\"delegation\":{\"id\":\"d1\",\"target\":\"client\"}}";
+        bridge.receiveUpstream(delegation);
+        bridge.receiveUpstream("{\"type\":\"session.input_transcript.delta\",\"delta\":\" for seven steps.\",\"start_ms\":950,\"end_ms\":1250}");
+        bridge.receiveUpstream(delegation);
+        JsonNode message = commentary.get(5, TimeUnit.SECONDS);
+        assertEquals("d1", message.path("delegation_id").asText());
+        assertEquals("The checked result is 42.", message.path("content").asText());
+        assertEquals(1, calls.get());
+        assertFalse(down.stream().anyMatch(text -> text.contains("\"status\":\"completed\"")));
+        bridge.receiveUpstream(ModelGateway.JSON.createObjectNode().put("type","session.commentary.appended")
+                .set("client_event_id", message.path("event_id")).toString());
+        assertTrue(down.stream().anyMatch(text -> text.contains("\"status\":\"completed\"") &&
+                text.contains("\"reasoningMode\":\"pro\"") && text.contains("gpt-6.2-astra-2026-11-23")));
+        assertTrue(down.stream().anyMatch(text -> text.contains("murmwick.live_citation") && text.contains("https://example.com/result")));
+        assertTrue(down.stream().noneMatch(text -> text.contains("test-key")));
+        bridge.close(false);
     }
     @Test void liveDisconnectWithoutProviderConfirmationIsUnknown(){
         AtomicReference<Boolean> uncertain=new AtomicReference<>();RealtimeBridge.Operation op=new RealtimeBridge.Operation(){public void start(JsonNode n){}public AutoCloseable enter(){return ()->{};}public void verify(){}public void end(boolean v){uncertain.set(v);}public String id(){return null;}public String durability(){return null;}};

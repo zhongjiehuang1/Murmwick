@@ -1,5 +1,6 @@
 const {test}=require('node:test'),assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs'),path=require('node:path');
 const root=path.join(__dirname,'../../main/webapp');
+const optedIn={'murmwick.v1.cookieChoice':'{"version":2,"preferences":true}'};
 function fixture(saved={},shared={}){
  const data=shared.data||new Map(Object.entries(saved)),session=shared.session||new Map(),server=shared.server||new Map();let fail=false;
  const sessionStorage={getItem:k=>session.get(k)??null,setItem:(k,v)=>session.set(k,v),removeItem:k=>session.delete(k)};
@@ -20,15 +21,15 @@ test('live weather source persists only for the recognized source',async()=>{
  f.run("StarStore.saveHistory([{id:'weather',title:'Weather',messages:[{role:'assistant',content:'Rain',details:{webSearchUsed:true,webCitations:[],realtimeSource:'oai-weather'}},{role:'assistant',content:'Other',details:{webSearchUsed:true,webCitations:[],realtimeSource:'untrusted'}}]}],'weather')");await f.run('StarStore.flush()');
  const reload=fixture({}, {data:f.data,session:f.session,server:f.server});await reload.run('StarStore.initGuest()');assert.equal(reload.run('StarStore.loadHistory().chats[0].messages[0].details.realtimeSource'),'oai-weather');assert.equal(reload.run('StarStore.loadHistory().chats[0].messages[1].details.realtimeSource'),undefined);
 });
-test('model selection remembers each provider without credentials',()=>{const f=fixture();f.run("StarStore.saveSelection('deepseek',new Map([['openai','gpt-4.1-mini'],['deepseek','deepseek-flash']]))");assert.equal(f.run('StarStore.selection().provider'),'deepseek');assert.equal(f.run('StarStore.selection().models.openai'),'gpt-4.1-mini');assert.deepEqual(Object.keys(JSON.parse(f.data.get('murmwick.v1.selection'))),['provider','models']);});
-test('English is default; explicit Chinese choice survives a reload',()=>{const f=fixture();assert.equal(f.run('language'),'en');assert.equal(f.run("t('下一步')"),'Next');assert.equal(f.run("t('已设置 {0} 项',3)"),'3 settings customized');assert.equal(f.run("uiText('找到 60 个接入项')"),'60 integrations found');const zh=fixture({'murmwick.v1.language':'"zh"'});assert.equal(zh.run("uiText('Next')"),'下一步');assert.equal(zh.run("uiText('3 settings customized')"),'已设置 3 项');});
+test('model selection remembers each provider without credentials',()=>{const f=fixture(optedIn);f.run("StarStore.saveSelection('deepseek',new Map([['openai','gpt-4.1-mini'],['deepseek','deepseek-flash']]))");assert.equal(f.run('StarStore.selection().provider'),'deepseek');assert.equal(f.run('StarStore.selection().models.openai'),'gpt-4.1-mini');assert.deepEqual(Object.keys(JSON.parse(f.data.get('murmwick.v1.selection'))),['provider','models']);});
+test('English is default; explicit Chinese choice survives a reload',()=>{const f=fixture();assert.equal(f.run('language'),'en');assert.equal(f.run("t('下一步')"),'Next');assert.equal(f.run("t('已设置 {0} 项',3)"),'3 settings customized');assert.equal(f.run("uiText('找到 60 个接入项')"),'60 integrations found');const zh=fixture({...optedIn,'murmwick.v1.language':'"zh"'});assert.equal(zh.run("uiText('Next')"),'下一步');assert.equal(zh.run("uiText('3 settings customized')"),'已设置 3 项');});
 test('model directory statistics contain no batch label in either language',()=>{
- const en=fixture(),zh=fixture({'murmwick.v1.language':'"zh"'});
+ const en=fixture(),zh=fixture({...optedIn,'murmwick.v1.language':'"zh"'});
  assert.equal(en.run("t('{0} 家服务商 · {1} 个创作方向',7,4)"),'7 providers · 4 directions');
  assert.equal(zh.run("t('{0} 家服务商 · {1} 个创作方向',7,4)"),'7 家服务商 · 4 个创作方向');
 });
 test('unconfirmed request navigation is clear in both interface languages',()=>{
- const en=fixture(),zh=fixture({'murmwick.v1.language':'"zh"'});
+ const en=fixture(),zh=fixture({...optedIn,'murmwick.v1.language':'"zh"'});
  assert.match(en.run("t('请打开连接设置，在请求记录中查看原请求。')"),/connection settings and check Request history/);
  assert.match(zh.run("t('请打开连接设置，在请求记录中查看原请求。')"),/连接设置，在请求记录/);
  assert.match(zh.run("uiText('An earlier request is unconfirmed. Check it, or explicitly allow a separate request that may incur another charge.')"),/先前请求尚未确认/);
@@ -37,6 +38,25 @@ test('English catalog is complete and preserves API identities and Chinese origi
 
 
 
+test('optional browser preferences are volatile until opt-in and clear on withdrawal',()=>{
+ const f=fixture({'murmwick.v1.cookieChoice':'"necessary"','murmwick.v1.language':'"zh"','murmwick.v1.historyEnabled':'true'});
+ assert.equal(f.run('StarStore.cookieConsent()'),null);
+ assert.equal(f.data.has('murmwick.v1.language'),false);
+ f.run("StarStore.write('language','zh');StarStore.write('chatMode','high')");
+ assert.equal(f.run("StarStore.preference('language','en')"),'zh');
+ assert.equal(f.data.has('murmwick.v1.chatMode'),false);
+ f.run('StarStore.setCookieConsent(true)');
+ assert.equal(f.data.get('murmwick.v1.chatMode'),'"high"');
+ assert.equal(fixture({}, {data:f.data}).run('language'),'zh');
+ f.run('StarStore.setCookieConsent(false)');
+ assert.equal(f.data.has('murmwick.v1.language'),false);
+ assert.equal(f.data.has('murmwick.v1.chatMode'),false);
+ assert.equal(f.run("StarStore.preference('chatMode','instant')"),'high');
+ assert.equal(f.data.get('murmwick.v1.historyEnabled'),'true');
+ const reload=fixture({}, {data:f.data});
+ assert.equal(reload.run('StarStore.cookieConsent()'),false);
+ assert.equal(reload.run("StarStore.preference('chatMode','instant')"),'instant');
+});
 test('page element IDs are unique',()=>{const html=fs.readFileSync(path.join(root,'index.html'),'utf8');const ids=[...html.matchAll(/\bid="([^"]+)"/g)].map(m=>m[1]);assert.equal(new Set(ids).size,ids.length);});
 test('guest state uses server session and restores only in the same tab',async()=>{const f=fixture();await f.run('StarStore.initGuest()');f.run("StarStore.saveKeys(new Map([['openai','test-key']]));StarStore.saveHistory([{id:'a',title:'chat',messages:[{role:'user',content:'hello'}]}],'a')");await f.run('StarStore.flush()');assert.equal(f.data.has('murmwick.v1.history'),false);assert.equal(f.session.size,1);assert.ok(!JSON.stringify([...f.session]).includes('test-key'));const reload=fixture({}, {data:f.data,session:f.session,server:f.server});await reload.run('StarStore.initGuest()');assert.equal(reload.run("StarStore.loadKeys().get('openai')"),'test-key');assert.equal(reload.run('StarStore.loadHistory().chats[0].title'),'chat');const other=fixture({}, {data:f.data,server:f.server});await other.run('StarStore.initGuest()');assert.equal(other.run('StarStore.loadHistory()'),null);assert.equal(other.run('StarStore.loadKeys().size'),0);});
 test('legacy data migrates without deleting permanent saved copy',async()=>{const original=JSON.stringify({version:1,currentId:'a',chats:[{id:'a',title:'old',messages:[{role:'user',content:'old'}]}]});const f=fixture({'murmwick.v1.historyEnabled':'true','murmwick.v1.history':original});await f.run('StarStore.initGuest()');assert.equal(f.run('StarStore.loadHistory().chats[0].title'),'old');await f.run('StarStore.flush()');assert.equal(f.data.get('murmwick.v1.history'),original);assert.equal(f.run('StarStore.historyEnabled()'),false);const reload=fixture({}, {data:f.data,session:f.session,server:f.server});await reload.run('StarStore.initGuest()');assert.equal(reload.run('StarStore.loadHistory().chats[0].title'),'old');});
@@ -111,7 +131,7 @@ test('guest busy-read retries stop after three attempts',async()=>{
  assert.equal(await f.run('StarStore.initGuest()'),false);assert.equal(f.run('attempts'),3);
 });
 test('model selection preserves explicit choices by provider and direction without saving keys',()=>{
- const f=fixture();f.run("StarStore.saveSelection('openai',new Map([['openai','gpt-6.2-astra']]),new Map([['openai|general','gpt-6.2-astra'],['openai|image','gpt-image-2.6-sunburst']]))");
+ const f=fixture(optedIn);f.run("StarStore.saveSelection('openai',new Map([['openai','gpt-6.2-astra']]),new Map([['openai|general','gpt-6.2-astra'],['openai|image','gpt-image-2.6-sunburst']]))");
  assert.equal(f.run('StarStore.selection().directions["openai|general"]'),'gpt-6.2-astra');
  assert.equal(f.run('StarStore.selection().directions["openai|image"]'),'gpt-image-2.6-sunburst');
  assert(!f.data.get('murmwick.v1.selection').includes('apiKey'));

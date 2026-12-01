@@ -16,7 +16,7 @@ final class ApiRoutes {
             LINKS=ModelGateway.JSON.readTree(Objects.requireNonNull(in));
         }catch(IOException e){throw new ExceptionInInitializerError(e);}
     }
-    static boolean responses(ModelGateway.Provider p,String model){return p.id.equals("openai")&&model.matches("(gpt-[56].*|o[134].*)");}
+    static boolean responses(ModelGateway.Provider p,String model){return p.id.equals("openai")&&(model.equals("chat-latest")||model.matches("(gpt-[56].*|o[134].*)"));}
     static String chat(ModelGateway.Provider p,String model,boolean stream){
         if(p.protocol.equals("gemini"))return p.base+"/models/"+URLEncoder.encode(model,StandardCharsets.UTF_8)+(stream?":streamGenerateContent?alt=sse":":generateContent");
         return p.base+(p.protocol.equals("anthropic")?"/messages":responses(p,model)?"/responses":"/chat/completions");
@@ -25,7 +25,8 @@ final class ApiRoutes {
     static String batch(){return ModelGateway.PROVIDERS.get("openai").base+"/batches";}
     static String files(){return ModelGateway.PROVIDERS.get("openai").base+"/files";}
     static String imageEdit(){return ModelGateway.PROVIDERS.get("openai").base+"/images/edits";}
-    static String realtime(String model){return model.equals("gpt-live-1")?"wss://api.openai.com/v1/live/sessions":model.equals("gpt-live-transcribe")?"wss://api.openai.com/v1/realtime?intent=transcription":"wss://api.openai.com/v1/realtime?model="+URLEncoder.encode(model,StandardCharsets.UTF_8);}
+    static boolean liveVoice(String model) { return model.equals("gpt-live-1") || model.equals("gpt-live-1.1"); }
+    static String realtime(String model){return liveVoice(model)?"wss://api.openai.com/v1/live/sessions":model.equals("gpt-live-transcribe")?"wss://api.openai.com/v1/realtime?intent=transcription":"wss://api.openai.com/v1/realtime?model="+URLEncoder.encode(model,StandardCharsets.UTF_8);}
     static String media(JsonNode m,String task,String job){
         if(!job.isEmpty())throw new ModelGateway.Problem(400,"该官方媒体接口不受支持。");
         if(!m.path("provider").asText().equals("openai"))throw new ModelGateway.Problem(400,"该官方媒体接口不受支持。");

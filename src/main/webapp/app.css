@@ -129,7 +129,65 @@ html[lang=en] .prompt-card small{font-size:11px}
 
 .history-row .rename-chat{width:28px;flex:0 0 28px;padding:4px 0;margin:0;text-align:center;font-size:14px;color:#8c829e}.history-row .rename-chat::before{content:none}.history-row .rename-chat:hover{background:#e9e6f3;color:#72649f}
 
-.cookie-settings-link{display:block;border:0;background:none;color:#7866b3;font:inherit;font-size:10px;padding:8px 0 0;text-align:left}.cookie-settings-link:hover{text-decoration:underline}.cookie-notice{position:fixed;z-index:100;bottom:18px;left:50%;transform:translateX(-50%);width:min(680px,calc(100vw - 32px));display:flex;align-items:flex-end;gap:18px;padding:18px 20px;background:#fff;border:1px solid #e2ddef;border-radius:14px;box-shadow:0 12px 40px #2923492b;color:#4b445b}.cookie-notice h2{font-size:15px;margin:0 0 8px}.cookie-notice p{font-size:12px;line-height:1.6;margin:0 0 10px}.cookie-notice label{font-size:11px;color:#625a76}.cookie-notice input{width:auto;height:auto;margin:0 5px 0 0;accent-color:#7866d5}.cookie-notice button{flex-shrink:0;border:0;border-radius:8px;background:#7866d5;color:white;padding:10px 14px;font-size:12px}.cookie-notice[hidden]{display:none}@media(max-width:600px){.cookie-notice{flex-direction:column;align-items:stretch;bottom:10px}.cookie-notice button{align-self:flex-end}}
+.cookie-settings-link {
+  display: block;
+  border: 0;
+  background: none;
+  color: #695597;
+  font: inherit;
+  font-size: 11px;
+  padding: 8px 0 0;
+  text-align: left;
+}
+.cookie-settings-link:hover { text-decoration: underline; }
+.cookie-notice {
+  position: fixed;
+  z-index: 100;
+  right: 18px;
+  bottom: 18px;
+  width: min(520px, calc(100vw - 36px));
+  max-height: calc(100dvh - 36px);
+  overflow: auto;
+  padding: 18px 20px;
+  border: 1px solid #e2ddef;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 12px 40px #2923492b;
+  color: #4b445b;
+}
+.cookie-notice h2 { margin: 0 0 6px; font-size: 1rem; }
+.cookie-notice p, .cookie-notice small { margin: 0; font-size: .8rem; line-height: 1.5; }
+.cookie-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: 12px; }
+.cookie-notice button {
+  padding: .55rem .8rem;
+  border: 1px solid #5d498e;
+  border-radius: 8px;
+  background: #634f95;
+  color: #fff;
+  font-size: .8rem;
+}
+.cookie-notice button:hover { background: #52407d; }
+.cookie-notice .cookie-customize { border-color: #d8cee8; background: #fff; color: #5d498e; }
+.cookie-notice .cookie-customize:hover { background: #f1ebf8; }
+.cookie-notice fieldset { min-width: 0; margin: 14px 0 0; padding: 0; border: 0; }
+.cookie-notice legend { padding: 0; font-size: .8rem; font-weight: 600; }
+.cookie-category {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 0 10px;
+  border-bottom: 1px solid #eee8f3;
+  font-size: .8rem;
+}
+.cookie-category strong, .cookie-category small { display: block; }
+.cookie-category input { flex: none; width: 18px; height: 18px; margin: 0; accent-color: #634f95; }
+.cookie-required { flex: none; color: #5e5175; }
+#saveCookieSettings { margin-top: 10px; }
+#cookieStatus { margin-top: 10px; }
+@media (max-width: 600px) {
+  .cookie-notice { right: 10px; bottom: 10px; width: calc(100vw - 20px); max-height: calc(100dvh - 20px); padding: 14px; }
+}
 
 /* File storage status and pagination */
 .server-badge{white-space:nowrap;font-size:10px;font-weight:600;padding:4px 7px;border:1px solid #ded8ec;border-radius:5px;color:#75648f;background:#f6f2fc}
@@ -199,6 +257,22 @@ button:active:not(:disabled){transform:translateY(1px)}
   cursor: pointer;
 }
 .reasoning-control select:disabled { cursor: default; }
+.reasoning-control[data-chat-mode="true"] {
+  width: auto;
+  height: auto;
+  border-radius: .55rem;
+}
+.reasoning-control[data-chat-mode="true"] .reasoning-mark { display: none; }
+.reasoning-control[data-chat-mode="true"] select {
+  position: static;
+  width: auto;
+  height: 2.125rem;
+  opacity: 1;
+  padding: 0 .6rem;
+  border: 0;
+  background: transparent;
+  color: inherit;
+}
 .reasoning-mark {
   display: grid;
   place-items: center;

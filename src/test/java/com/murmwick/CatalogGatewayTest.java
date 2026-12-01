@@ -54,7 +54,16 @@ class CatalogGatewayTest {
             assertEquals("openai",model.path("provider").asText());
             available.add(model.path("id").asText());
         }
-        assertTrue(available.containsAll(Set.of("gpt-6.2-sol","gpt-image-2.6-flare","gpt-live-1","gpt-6.2-sol:batch")));
+        assertTrue(available.containsAll(Set.of("gpt-6.2-sol","gpt-image-2.6-flare","gpt-live-1.1","gpt-6.2-sol:batch")));
+        for (String id : List.of("gpt-live-1", "gpt-realtime-2.1", "gpt-realtime-2.1-mini", "gpt-transcribe")) {
+            assertFalse(available.contains(id));
+            assertThrows(ModelGateway.Problem.class, () -> Catalog.requireCurrentWebModel(id));
+            var operation = new RealtimeOperation(null);
+            assertThrows(ModelGateway.Problem.class, () -> operation.start(ModelGateway.JSON.createObjectNode().put("model", id)));
+        }
+        assertTrue(Catalog.isPublicRealtimeModel("gpt-live-transcribe"));
+        assertFalse(available.contains("gpt-6-astra"));
+        assertThrows(ModelGateway.Problem.class, () -> Catalog.requireCurrentWebModel("gpt-6-astra"));
         for(String choice:List.of("primary","secondary","preferredDefault")){
             JsonNode featured=catalog.path("featured").path(choice);
             assertEquals(1,featured.size());

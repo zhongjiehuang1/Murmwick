@@ -11,8 +11,10 @@ final class WorkspaceMutationBudget {
     static final long MEMORY_BYTES=AtomicHttp.MAX_MUTATION_RECEIPT_ROW_BYTES+16384L;
     static long estimate(Connection c,long user,String endpoint,JsonNode input)throws Exception {
         long bytes=AtomicHttp.MAX_MUTATION_RECEIPT_ROW_BYTES;
-        if(!endpoint.equals("/api/workspace"))return bytes;
         String action=input.path("action").asText();
+        if(endpoint.equals("/api/account") && action.equals("setAvatar"))
+            return bytes + 2L * AccountAvatar.MAX_BYTES + 8192;
+        if(!endpoint.equals("/api/workspace"))return bytes;
         // Bounded memory records contain at most 2 KiB of ciphertext; a write
         // modifies at most one settings row and one record (old and new images).
         if(java.util.Set.of("setMemoryEnabled","deleteMemory","editMemory","saveLocalMemory","saveSemanticMemory").contains(action))return MEMORY_BYTES;

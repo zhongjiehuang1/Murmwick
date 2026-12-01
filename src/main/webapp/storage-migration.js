@@ -1,17 +1,18 @@
 'use strict';
 (function migrateApplicationStorage() {
   const project = 'murmwick';
-  const preferenceFields = new Set([
-    'history', 'historyEnabled', 'selection', 'modelControls', 'webSearch', 'language',
-    'cookieChoice', 'workspaceLayout', 'setupDone', 'settingsOpen', 'parameterSettings'
-  ]);
+  const essentialFields = new Set(['history', 'historyEnabled', 'cookieChoice']);
+  const optionalFields = new Set(['selection', 'modelControls', 'webSearch', 'language', 'chatMode', 'workspaceLayout', 'setupDone', 'settingsOpen']);
   const sessionFields = new Set(['keys', 'history', 'pendingFile', 'tabId', 'pendingFlush']);
   const sessionOperations = /^(?:account-operation|file-operation|guest-image-import|guest-attachment-import|guest-chat-import)\.[^\s]+$/;
-  const preferenceFieldsOutsideVersion = /^(?:provider\.operations|download\.language|memory\.draft\.[^\s]+)$/;
+  const preferenceFieldsOutsideVersion = /^(?:provider\.operations|memory\.draft\.[^\s]+)$/;
 
   function move(storage, inSession) {
     if (!storage || typeof storage.key !== 'function') return;
-    const fields = inSession ? sessionFields : preferenceFields;
+    const consent = inSession ? null : JSON.parse(storage.getItem('murmwick.v1.cookieChoice') || 'null');
+    const fields = inSession ? sessionFields : consent?.version === 2 && consent.preferences === true
+      ? new Set([...essentialFields, ...optionalFields])
+      : essentialFields;
     const outsideVersion = inSession ? sessionOperations : preferenceFieldsOutsideVersion;
     const previous = new Map();
     for (let index = 0; index < storage.length; index++) {

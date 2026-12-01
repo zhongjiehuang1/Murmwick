@@ -11,6 +11,7 @@ import javax.net.ssl.HttpsURLConnection;
 final class ModelGateway {
     static final ObjectMapper JSON = new ObjectMapper();
     static final Map<String, Provider> PROVIDERS = providers();
+    static final String OUTPUT_LIMIT_WARNING = "已达到模型输出上限，回复可能未完整。";
     interface Transport { Reply send(URI uri, Map<String, String> headers, byte[] body) throws IOException; }
     static final class Reply {
         final int status; final byte[] body;
@@ -35,7 +36,7 @@ final class ModelGateway {
 
     private static Map<String, Provider> providers() {
         Map<String, Provider> all = new LinkedHashMap<>();
-        add(all, "openai", "OpenAI", "openai", "https://api.openai.com/v1", "gpt-6.2-sol", "gpt-6.2-astra");
+        add(all, "openai", "OpenAI", "openai", "https://api.openai.com/v1", "gpt-6.2-sol", "gpt-6.2-astra", "chat-latest", "gpt-6-astra");
         add(all, "anthropic", "Claude", "anthropic", "https://api.anthropic.com/v1", "claude-fable-5-2");
         add(all, "gemini", "Gemini", "gemini", "https://generativelanguage.googleapis.com/v1beta", "gemini-4-carbon");
         add(all, "deepseek", "DeepSeek", "openai", "https://api.deepseek.com/v1", "deepseek-flash");
@@ -63,10 +64,9 @@ final class ModelGateway {
         if (key.isEmpty() || key.length() > 4096 || !key.matches("[\\x21-\\x7e]+")) throw new Problem(400, "请填写有效的 API Key。");
         String model = request.path("model").asText("").trim();
         if (!model.matches("[~A-Za-z0-9][A-Za-z0-9._:/@+~-]{0,199}")) throw new Problem(400, "请填写有效的模型 ID。");
-        String effort = request.path("effort").asText("default");
-        JsonNode item = null;
-        if (!effort.equals("default") && !effort.isBlank()) { item = Catalog.find(p.id, model); effort = Catalog.effort(request, item); } else effort = "";
         JsonNode modelInfo = Catalog.find(p.id, model);
+        JsonNode chatMode = Catalog.chatMode(request, p.id, model);
+        String effort = chatMode.isMissingNode() ? Catalog.effort(request, modelInfo) : chatMode.path("effort").asText();
         if(modelInfo.path("execution").asText().equals("external"))throw new Problem(400,modelInfo.path("executionNote").asText("该模型不支持当前工作台的调用方式，请查看模型接入说明。"));
         if(modelInfo.path("batch").asBoolean() || !Catalog.contains(modelInfo.path("categories"),"chat"))throw new Problem(400,"请选择普通对话模型或使用对应任务面板。");
         ObjectNode parameters=Parameters.validate(request,modelInfo,"chat");
@@ -139,7 +139,7 @@ final class ModelGateway {
             }
         }
         if (!effort.isEmpty()) {
-            String mode = item.path("reasoningMode").asText();
+            String mode = modelInfo.path("reasoningMode").asText();
             if (mode.equals("openai")) body.put("reasoning_effort", effort);
             else if (mode.equals("anthropic")) body.putObject("output_config").put("effort", effort);
             else if (mode.equals("gemini")) body.putObject("generationConfig").putObject("thinkingConfig").put("thinkingLevel", effort);
@@ -182,6 +182,7 @@ final class ModelGateway {
             }
             body.remove("reasoning_effort");
             if (!effort.isEmpty()) body.putObject("reasoning").put("effort", effort);
+            if (chatMode.has("mode")) body.with("reasoning").set("mode", chatMode.path("mode"));
             if(model.startsWith("gpt-6")&&!effort.equals("none"))body.with("reasoning").put("summary","auto");
         }
         Parameters.chat(body,parameters,modelInfo,p,responses);
@@ -202,37 +203,22 @@ final class ModelGateway {
         checkStatus(prepared.provider,reply.status);
         return decode(prepared,reply.body);
     }
-    /** The background worker supplies a confirmed provider ticket and reserves cost before this call. */
-    ObjectNode intelligence(JsonNode request, ObjectNode schema, int outputLimit) throws IOException {
+    ObjectNode chatForLivePro(JsonNode request) throws IOException {
         Prepared prepared = prepare(request, false);
-        if (!prepared.responses || !"openai".equals(prepared.provider.id)
-                || !Set.of("gpt-6.2-sol", "gpt-6.2-astra").contains(prepared.model)
-                || outputLimit < 512 || outputLimit > 4096) throw new IllegalArgumentException("Invalid Intelligence request");
-        prepared.body.put("max_output_tokens", outputLimit).put("service_tier", "default");
-        if (prepared.body.path("reasoning") instanceof ObjectNode reasoning) reasoning.remove("summary");
-        if (schema != null) {
-            prepared.body.putObject("text").putObject("format").put("type", "json_schema")
-                    .put("name", "star_intelligence_review").put("strict", true).set("schema", schema);
-        }
-        if (request.path("webSearch").asBoolean()) {
-            prepared.body.put("tool_choice", "required").put("max_tool_calls", 1);
-            ((ObjectNode) prepared.body.path("tools").get(0)).put("search_context_size", "low");
-        }
+        if (!prepared.responses || !"pro".equals(request.path("chatMode").asText())
+                || !"pro".equals(prepared.body.path("reasoning").path("mode").asText()))
+            throw new IllegalArgumentException("Invalid Live Pro delegation");
         Reply reply = transport.send(prepared.uri, prepared.headers, JSON.writeValueAsBytes(prepared.body));
         checkStatus(prepared.provider, reply.status);
-        JsonNode raw = JSON.readTree(reply.body);
-        if (raw == null || !"completed".equals(raw.path("status").asText())) {
-            throw new Problem(502, "Intelligence model response is incomplete");
-        }
+        JsonNode response = JSON.readTree(reply.body);
+        String model = response == null ? "" : response.path("model").asText();
+        if (response == null || !"completed".equals(response.path("status").asText())
+                || !"pro".equals(response.path("reasoning").path("mode").asText())
+                || !model.matches(java.util.regex.Pattern.quote(prepared.model) + "(?:-[0-9]{4}-[0-9]{2}-[0-9]{2})?"))
+            throw new Problem(502, "Live Pro response was incomplete or the provider did not confirm Pro mode.");
         ObjectNode result = decode(prepared, reply.body);
-        int searches = 0, completedSearches = 0;
-        for (JsonNode item : raw.path("output")) {
-            if ("web_search_call".equals(item.path("type").asText())) {
-                searches++;
-                if ("completed".equals(item.path("status").asText())) completedSearches++;
-            }
-        }
-        return result.put("searchCalls", searches).put("completedSearchCalls", completedSearches);
+        result.putObject("effectiveBackend").put("model", model).put("reasoningMode", "pro");
+        return result;
     }
     /** Only the already-dispatched realtime search tool uses mandatory search and full sources. */
     ObjectNode chatForRealtimeSearch(JsonNode request) throws IOException {
@@ -271,6 +257,9 @@ final class ModelGateway {
         }
         throw new Problem(502,p.name+"："+reason+"（HTTP "+status+"）。");
     }
+    static boolean reachedOutputLimit(JsonNode response) {
+        return "max_output_tokens".equals(response.path("incomplete_details").path("reason").asText());
+    }
     static ObjectNode decode(Prepared prepared,byte[] bytes) throws IOException {
         Provider p=prepared.provider;String model=prepared.model;boolean responses=prepared.responses;ObjectNode parameters=prepared.parameters;
         JsonNode response;
@@ -295,8 +284,10 @@ final class ModelGateway {
             else if (content.isArray()) for (JsonNode part : content) answer.append(part.path("text").asText(""));
             usage = response.path("usage");
         }
-        if (answer.toString().isBlank()) throw new Problem(502, "服务商未返回文本，可能触发内容过滤或该模型不支持文本对话。");
+        boolean outputLimited = responses && "incomplete".equals(response.path("status").asText()) && reachedOutputLimit(response);
+        if (answer.toString().isBlank() && !outputLimited) throw new Problem(502, "服务商未返回文本，可能触发内容过滤或该模型不支持文本对话。");
         ObjectNode out = JSON.createObjectNode().put("text", answer.toString()).put("provider", p.id).put("model", model);
+        if (outputLimited) out.put("outputLimited", true).put("warning", OUTPUT_LIMIT_WARNING);
         if (p.id.equals("moonshot") && KimiContext.supportsModel(model)) {
             JsonNode reason=response.path("choices").path(0).path("message").path("reasoning_content");
             if (!reason.isTextual() || reason.asText().isBlank() || reason.asText().length()>100000) out.put("continuationUnavailable",true);

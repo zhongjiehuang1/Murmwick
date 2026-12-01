@@ -29,7 +29,7 @@ test('provider and direction changes remember the model they actually select',()
  const ctx=vm.createContext({catalog,providers:catalog.providers,settings,directionSettings,keys:new Map(),language:'en',t:x=>x,$:id=>controls[id],
   selectedModel:()=>catalog.models.find(m=>m.provider===controls.provider.value&&m.id===model.value),
   document:{createElement(){return {append(option){if(!model.value)model.value=option.value;}};}},Option:function(text,value){return {text,value};},configureModel(){},showError(){}});
- vm.runInContext(source.slice(source.indexOf('function primaryDirection('),source.indexOf('function configureModel()')),ctx);
+ vm.runInContext(source.slice(source.indexOf('function primaryDirection('),source.indexOf('function configureModel(')),ctx);
  ctx.selectProvider();assert.equal(model.value,'gpt-image-2.6-flare');assert.equal(settings.get('openai'),'gpt-image-2.6-flare');
  controls.modelDirection.value='general';ctx.selectProvider(settings.get('openai'));assert.equal(controls.modelDirection.value,'image');assert.equal(model.value,'gpt-image-2.6-flare');
  controls.provider.value='anthropic';ctx.selectProvider();assert.equal(settings.get('anthropic'),model.value);assert.equal(controls.modelDirection.value,'general');
@@ -38,11 +38,11 @@ test('provider and direction changes remember the model they actually select',()
 test('reasoning effort and task choices are saved and restored for the selected model',()=>{
  const source=fs.readFileSync(path.join(web,'app.js'),'utf8'),stored=new Map();
  function select(value=''){return {value,options:[],replaceChildren(...options){this.options=options;this.value=options[0]?.value||'';},append(...options){this.options.push(...options);}};}
- const controls={task:select('chat'),effort:select('high'),reasoningControl:{dataset:{}}};
+ const controls={task:select('chat'),effort:{...select('high'),setAttribute(){}},reasoningControl:{dataset:{}},provider:{value:'openai'},model:select('test'),modelLabel:{}};
  Object.defineProperty(controls.effort,'selectedOptions',{get(){return this.options.filter(option=>option.value===this.value);}});
  const model={provider:'openai',id:'test',vendorName:'OpenAI',family:'Test',cost:'paid',keyLabel:'Key',categories:['chat','speech'],reasoning:['low','high'],reasoningKnown:true};
  const ctx=vm.createContext({ready:true,busy:false,realtimeActive:false,selectedModel:()=>model,modelControls:new Map(),$:id=>controls[id],StarStore:{write:(key,value)=>{stored.set(key,value);return true;}},showError(){},t:x=>x,uiText:x=>x,
-  catalog:{categories:{chat:'Chat',speech:'Speech'}},costNames:{paid:'Paid'},effortNames:{low:'Low',high:'High'},Option:function(text,value){return {text,value};},configureTask(){},saveSettings(){},document:{dispatchEvent(){}},CustomEvent:class{}});
+  catalog:{categories:{chat:'Chat',speech:'Speech'},models:[model]},costNames:{paid:'Paid'},effortNames:{low:'Low',high:'High'},Option:function(text,value){return {text,value};},configureTask(){},saveSettings(){},document:{dispatchEvent(){}},CustomEvent:class{}});
  vm.runInContext(source.slice(source.indexOf('function modelControlKey('),source.indexOf('function selectedModel()')),ctx);ctx.saveModelControls();
  ctx.modelControls=new Map(Object.entries(stored.get('modelControls')));controls.task.value='';controls.effort.value='';
  vm.runInContext(source.slice(source.indexOf('function refreshReasoningControl()'),source.indexOf('function refreshSearchControls()')),ctx);ctx.configureModel();

@@ -13,7 +13,7 @@ function workspaceOperation(key){
  pendingFileOperations.set(key,operation);return operation;
 }
 function completeWorkspaceOperation(key,operation){try{sessionStorage.removeItem(key);if(sessionStorage.getItem(key)!==null)return;}catch{return;}if(pendingFileOperations.get(key)===operation)pendingFileOperations.delete(key);}
-function setClusterAvailability(available){clusterAvailable=available;const banner=$('clusterUnavailable');if(banner)banner.hidden=available;for(const id of ['libraryUpload','useLibraryFiles','accountSubmit']){const control=$(id);if(control)control.disabled=!available||(id!=='accountSubmit'&&!!fileLibraryBatch);}if(typeof updateFileLibraryBatchControls==='function')updateFileLibraryBatchControls();}
+function setClusterAvailability(available){clusterAvailable=available;const banner=$('clusterUnavailable');if(banner)banner.hidden=available;for(const id of ['libraryUpload','useLibraryFiles','accountSubmit']){const control=$(id);if(control)control.disabled=!available||(id==='accountSubmit'?typeof accountSigningIn!=='undefined'&&accountSigningIn:!!fileLibraryBatch);}if(typeof updateFileLibraryBatchControls==='function')updateFileLibraryBatchControls();}
 async function checkClusterHealth(){try{const response=await fetch('api/cluster-health',{cache:'no-store',credentials:'same-origin'}),data=await response.json();setClusterAvailability(response.ok&&data.status==='ready');}catch{setClusterAvailability(false);}}
 async function workspaceRequest(data){
  const expectedEmail=accountEmail,epoch=accountIdentityRevision;workspaceOwner(expectedEmail,epoch);
@@ -70,16 +70,22 @@ async function performWorkspaceRequest(data,expectedEmail,epoch,quiet){
  // Freeze the exact body and actor before joining this tab's existing guest
  // queue. Retry only an explicit pre-mutation memory rejection, never unknown
  // outcomes, authentication throttles or provider dispatches.
- const body=JSON.stringify({...data,expectedEmail});let boundedChat=data.action==='listChats',completed=false,activityVisible=!quiet&&data.action!=='saveChat';
+ const body=JSON.stringify({...data,expectedEmail}),activityVisible=!quiet&&data.action!=='saveChat';
+ let boundedChat=data.action==='listChats',completed=false;
  if(activityVisible){workspaceActivityCount++;workspaceActivity(t('正在读取或保存，请稍候。当前内容已保留。'));}
  try{for(let attempt=0;;attempt++){
   if(typeof StarStore!=='undefined'){if(['listChats','listFiles','readFile'].includes(data.action)&&StarStore.whenHydrated)await StarStore.whenHydrated();else if(StarStore.whenSettled)await StarStore.whenSettled();}workspaceOwner(expectedEmail,epoch);
   const r=await fetch('api/workspace',{method:'POST',headers:{'Content-Type':'application/json','X-Murmwick-Client':'web',...(boundedChat?{'X-Murmwick-Bounded-Read':'chat-v1'}:{})},body});
   const d=await r.json();workspaceOwner(expectedEmail,epoch);
   if(!r.ok){
-   if(boundedChat&&r.status===413&&d.code==='BOUNDED_CHAT_FALLBACK'){boundedChat=false;if(!quiet)workspaceActivity(t('正在加载较大的聊天页面，请稍候。'));continue;}
+   if(boundedChat&&r.status===413&&d.code==='BOUNDED_CHAT_FALLBACK'){boundedChat=false;if(activityVisible)workspaceActivity(t('正在加载较大的聊天页面，请稍候。'));continue;}
    const retryAfter=r.headers?.get('Retry-After'),wait=/^[1-3]$/.test(retryAfter||'')?Number(retryAfter)*1000:0;
-   if(r.status===429&&['MEMORY_BUSY','BOUNDED_READ_BUSY'].includes(d.code)&&attempt<2&&wait){if(!quiet&&!activityVisible){activityVisible=true;workspaceActivityCount++;}workspaceActivity(t('服务器繁忙，正在等待；原请求编号和当前内容已保留。'));await new Promise(resolve=>setTimeout(resolve,wait));workspaceOwner(expectedEmail,epoch);continue;}
+   const refusedBeforeStart=['MEMORY_BUSY','BOUNDED_READ_BUSY'].includes(d.code)||
+    (d.operationState==='NOT_STARTED'&&['CHAT_SAVE_BUSY','ATOMIC_WRITER_BUSY'].includes(d.code));
+   if(r.status===429&&refusedBeforeStart&&attempt<2&&wait){
+    if(activityVisible)workspaceActivity(t('服务器繁忙，正在等待；原请求编号和当前内容已保留。'));
+    await new Promise(resolve=>setTimeout(resolve,wait));workspaceOwner(expectedEmail,epoch);continue;
+   }
    const error=Error(['CLUSTER_UNAVAILABLE','OPERATION_PENDING'].includes(d.code)?t('服务器故障，请等待恢复'):(d.error||d.message||t('账户存储失败')));error.status=r.status;error.code=d.code;
    if(d.code==='CLUSTER_UNAVAILABLE'||d.code==='OPERATION_PENDING')setClusterAvailability(false);throw error;
   }
@@ -87,8 +93,8 @@ async function performWorkspaceRequest(data,expectedEmail,epoch,quiet){
   Object.defineProperty(d,'confirmedDurability',{value:durability,enumerable:false});completed=true;return d;
  }}catch(error){
   const unknown=!error.status||error.status>=500;
-  if(unknown&&data.operationId){error.operationId=data.operationId;error.code='OPERATION_PENDING';workspaceActivity(t('结果尚未确认，请保留当前页面和原请求编号后查询。'));}
-  else if(!quiet)workspaceActivity(error.message||t('读取未完成，当前内容已保留。'));
+  if(unknown&&data.operationId){error.operationId=data.operationId;error.code='OPERATION_PENDING';if(activityVisible)workspaceActivity(t('结果尚未确认，请保留当前页面和原请求编号后查询。'));}
+  else if(activityVisible)workspaceActivity(error.message||t('读取未完成，当前内容已保留。'));
   throw error;
  }finally{if(activityVisible){workspaceActivityCount=Math.max(0,workspaceActivityCount-1);if(completed)workspaceActivity(workspaceActivityCount?t('正在处理其他请求，请稍候。'):'');else{const element=$('workspaceActivity');if(element)element.setAttribute('aria-busy',workspaceActivityCount>0?'true':'false');}}}
 }
@@ -98,7 +104,7 @@ function forgetFileOperation(operation){
 }
 
 function serialCloud(fn){const result=cloudQueue.then(fn);cloudQueue=result.catch(()=>{});return result;}
-function cleanMessage(m){return {role:m.role,content:m.content||'',memorySource:m.role==='user'&&m.memorySource==='typed'?'typed':undefined,mapChoice:typeof m.mapChoice==='string'&&/^\d{1,12}$/.test(m.mapChoice)?m.mapChoice:undefined,mapTranscriptFailed:m.role==='user'&&(m.mapTranscriptPending===true||m.mapTranscriptFailed===true)?true:undefined,provider:m.provider||'',providerName:m.providerName||'',model:m.model||'',providerContext:m.providerContext==null?undefined:StarStore.requiredProviderContext(m),providerOperationId:/^[0-9a-f-]{36}$/.test(m.providerOperationId||'')?m.providerOperationId:undefined,providerOwnerTab:m.role==='assistant'&&/^[0-9a-f-]{36}$/.test(m.providerOperationId||'')&&/^[0-9a-f]{32}$/.test(m.providerOwnerTab||'')?m.providerOwnerTab:undefined,fileIds:m.fileIds||[],imageCount:m.imageCount||0,mediaRefs:StarProviderMedia.references(m.mediaRefs||m.media||[]),imageSaveFailed:Boolean(m.imageSaveFailed),incomplete:Boolean(m.incomplete),reasoningSummary:m.reasoningSummary||'',thinkingSeconds:m.thinkingSeconds,continuationUnavailable:m.continuationUnavailable===true,details:m.details&&(m.details.webCitations||m.details.webSearchUsed)?{webCitations:m.details.webCitations||[],webSearchUsed:!!m.details.webSearchUsed,googleWidget:m.details.googleWidget||'',...(m.details.realtimeSource==='oai-weather'?{realtimeSource:'oai-weather'}:{})}:undefined};}
+function cleanMessage(m){return {role:m.role,content:m.content||'',memorySource:m.role==='user'&&m.memorySource==='typed'?'typed':undefined,mapChoice:typeof m.mapChoice==='string'&&/^\d{1,12}$/.test(m.mapChoice)?m.mapChoice:undefined,mapTranscriptFailed:m.role==='user'&&(m.mapTranscriptPending===true||m.mapTranscriptFailed===true)?true:undefined,provider:m.provider||'',providerName:m.providerName||'',model:m.model||'',providerContext:m.providerContext==null?undefined:StarStore.requiredProviderContext(m),providerOperationId:/^[0-9a-f-]{36}$/.test(m.providerOperationId||'')?m.providerOperationId:undefined,providerOwnerTab:m.role==='assistant'&&/^[0-9a-f-]{36}$/.test(m.providerOperationId||'')&&/^[0-9a-f]{32}$/.test(m.providerOwnerTab||'')?m.providerOwnerTab:undefined,fileIds:m.fileIds||[],imageCount:m.imageCount||0,mediaRefs:StarProviderMedia.references(m.mediaRefs||m.media||[]),imageSaveFailed:Boolean(m.imageSaveFailed),stopped:m.role==='assistant'&&m.stopped===true?true:undefined,incomplete:Boolean(m.incomplete),outputLimited:m.role==='assistant'&&m.outputLimited===true?true:undefined,reasoningSummary:m.reasoningSummary||'',thinkingSeconds:m.thinkingSeconds,continuationUnavailable:m.continuationUnavailable===true,details:m.details&&(m.details.webCitations||m.details.webSearchUsed)?{webCitations:m.details.webCitations||[],webSearchUsed:!!m.details.webSearchUsed,googleWidget:m.details.googleWidget||'',...(m.details.realtimeSource==='oai-weather'?{realtimeSource:'oai-weather'}:{})}:undefined};}
 function chatData(c){return {draft:c.draft||'',messages:c.messages.filter(m=>typeof m.content==='string'&&(m.content||/^[0-9a-f-]{36}$/.test(m.providerOperationId||''))).map(cleanMessage)};}
 async function cloudUpload(data,name){const comma=data.indexOf(','),mime=data.slice(5,comma).split(';')[0],encoded=data.slice(comma+1);if(comma<0||!data.startsWith('data:')||!data.slice(0,comma).endsWith(';base64'))throw Error(t('不支持的文件'));return (await workspaceRequest({action:'upload',name,mime,data:encoded})).id;}
 async function readCloudFile(id){const f=await workspaceRequest({action:'readFile',id});return {...f,url:`data:${f.mime};base64,${f.data}`};}
@@ -126,7 +132,8 @@ async function loadCloudChats(firstPage=null,readPage=workspaceRequest){
  }
  return resultChats;
 }
-async function saveCloudChats(){if(!accountEmail||!cloudReady)return;if(cloudFailed)throw Error(t('云端保存失败。刷新前请导出此对话。'));const email=accountEmail,epoch=accountIdentityRevision,queuedChats=[...chats];await serialCloud(async()=>{workspaceOwner(email,epoch);for(const c of queuedChats){workspaceOwner(email,epoch);if(c.deleting||c.deleted||!chats.includes(c)||!c.messages.length)continue;const data=chatData(c),signature=JSON.stringify({title:c.title,data});if(c.savedPayload===signature)continue;try{const r=await workspaceRequest({action:'saveChat',id:c.id,title:c.title,data,revision:c.revision||0});workspaceOwner(email,epoch);c.revision=r.revision;c.savedPayload=signature;c.savedDurability=r.confirmedDurability;}catch(e){if(accountEmail===email&&accountIdentityRevision===epoch){if(!(e.status===429&&e.code==='MEMORY_BUSY'))cloudFailed=true;if(e.status===401)requestReauthentication(email);else showError(e.message+t('更改仍保留在当前页面。'));}throw e;}}});}
+function isChatSaveBusy(error){return error.status===429&&['MEMORY_BUSY','CHAT_SAVE_BUSY','ATOMIC_WRITER_BUSY'].includes(error.code);}
+async function saveCloudChats(){if(!accountEmail||!cloudReady)return;if(cloudFailed)throw Error(t('云端保存失败。刷新前请导出此对话。'));const email=accountEmail,epoch=accountIdentityRevision,queuedChats=[...chats];await serialCloud(async()=>{workspaceOwner(email,epoch);for(const c of queuedChats){workspaceOwner(email,epoch);if(c.deleting||c.deleted||!chats.includes(c)||!c.messages.length)continue;const data=chatData(c),signature=JSON.stringify({title:c.title,data});if(c.savedPayload===signature)continue;try{const r=await workspaceRequest({action:'saveChat',id:c.id,title:c.title,data,revision:c.revision||0});workspaceOwner(email,epoch);c.revision=r.revision;c.savedPayload=signature;c.savedDurability=r.confirmedDurability;}catch(e){if(accountEmail===email&&accountIdentityRevision===epoch){if(!isChatSaveBusy(e))cloudFailed=true;if(e.status===401)requestReauthentication(email);}throw e;}}});}
 async function saveCloudChatsConfirmed(expectedEmail,chatId){
  const epoch=accountIdentityRevision;
  if(!expectedEmail||accountEmail!==expectedEmail||!cloudReady||cloudFailed)throw Error('The original account workspace is not ready for confirmed saving.');
@@ -224,8 +231,8 @@ async function guestChatTarget(chat,expectedEmail,epoch){
  }catch(error){check();throw conflict();}
 }
 
-async function accountChatsOnLogin(guest){const importOwner=accountEmail,importEpoch=accountIdentityRevision;function checkImportOwner(){workspaceOwner(importOwner);if(accountIdentityRevision!==importEpoch)throw Error('The import account changed. Guest content has been retained.');}cloudReady=false;cloudFailed=false;const cloud=await loadCloudChats();checkImportOwner();const importCandidates=guest.map(chat=>({...chat,messages:chat.messages.map(message=>({...message,fileIds:message.fileIds?.slice(),images:message.images?.slice(),attachments:message.attachments?.slice(),mediaRefs:StarProviderMedia.references(message.mediaRefs||message.media||[]),media:(message.media||[]).map(item=>({...item,mediaRef:item.mediaRef?{...item.mediaRef}:undefined}))}))}));let take=false;if(guest.some(c=>c.messages.length))take=await askImport();checkImportOwner();
- if(take){if(typeof StarStore!=='undefined'&&StarStore.whenSettled)await StarStore.whenSettled();checkImportOwner();checkGuestImportable(importCandidates);const selected=importCandidates.filter(c=>c.messages.length),targets=new Map();
+async function accountChatsOnLogin(guest){const importOwner=accountEmail,importEpoch=accountIdentityRevision;function checkImportOwner(){workspaceOwner(importOwner);if(accountIdentityRevision!==importEpoch)throw Error('The import account changed. Guest content has been retained.');}cloudReady=false;cloudFailed=false;const cloud=await loadCloudChats();checkImportOwner();const guestWithMessages=guest.filter(chat=>chat.messages.length);const take=guestWithMessages.length>0&&await askImport();checkImportOwner();
+ if(take){const selected=guestWithMessages.map(chat=>({...chat,messages:chat.messages.map(message=>({...message,fileIds:message.fileIds?.slice(),images:message.images?.slice(),attachments:message.attachments?.slice(),mediaRefs:StarProviderMedia.references(message.mediaRefs||message.media||[]),media:(message.media||[]).map(item=>({...item,mediaRef:item.mediaRef?{...item.mediaRef}:undefined}))}))}));if(typeof StarStore!=='undefined'&&StarStore.whenSettled)await StarStore.whenSettled();checkImportOwner();checkGuestImportable(selected);const targets=new Map();
   // Verify every retained target intent before the first file copy or chat save.
   for(const c of selected){checkImportOwner();const target=await guestChatTarget(c,importOwner,importEpoch);checkImportOwner();targets.set(c,{sourceChatId:c.id,target});}
   for(const c of selected){const {sourceChatId,target}=targets.get(c);c.id=target;c.revision=0;delete c.savedPayload;delete c.savedDurability;

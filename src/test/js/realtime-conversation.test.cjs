@@ -123,8 +123,17 @@ test('voice conversation requests same-session transcription and opens only one 
  const model={provider:'openai',id:'gpt-realtime-2.1-mini',categories:['realtime'],outputs:['audio']};
  const ctx=vm.createContext({rt:null,rtGeneration:0,rtConnecting:false,realtimePreparation:Promise.resolve(),busy:false,publicInsecure:false,accountEmail:'',t:x=>x,$:id=>controls[id],selectedModel:()=>model,collectParameters:async()=>({}),realtimeUi(){},realtimeNotice(){},realtimeState(){},endRealtime(){},location:{href:'https://example.test/',protocol:'https:'},URL,WebSocket:Socket,AudioContext:Audio,setTimeout:()=>1,
   StarProviderOperations:{prepare:async(kind,body)=>{requests.push({kind,body});return {id:'r1',fresh:true,body}},beforeDispatch:async()=>{},ownerGuard:()=>()=>true}});
- vm.runInContext(section(source,"$('connectRealtime').onclick=async()=>{",'async function beginRecording(){'),ctx);await controls.connectRealtime.onclick();
+ vm.runInContext(section(source,"$('connectRealtime').onclick=()=>connectRealtime();",'async function beginRecording(){'),ctx);await controls.connectRealtime.onclick();
  assert.equal(sockets.length,1);assert.equal(requests.length,1);assert.equal(requests[0].body.transcriptMode,'conversation');assert.equal(requests[0].body.accent,'british');assert.equal(requests[0].body.webSearch,true);assert.equal(requests[0].body.transcriptionLanguage,'zh');assert.equal(ctx.rt.webSearch,true);
+ assert.equal(requests[0].body.chatMode,undefined);
+ ctx.selectedModel=()=>({...model,id:'gpt-live-1.1'});
+ ctx.catalog={chatModes:{high:{effort:'high'}}};
+ ctx.chatModeId='high';
+ ctx.rt=null;
+ await controls.connectRealtime.onclick();
+ assert.equal(requests[1].body.chatMode,'high');
+ assert.equal(requests[1].body.model,'gpt-live-1.1');
+ assert.equal(requests[1].body.voice,'alloy');
 });
 test('search events update the current live session and interruptions discard pending citations',()=>{
  const {ctx,state}=realtimeHarness(),handled=[],cleared=[];ctx.StarRealtimeSearch={handle:(event,current)=>handled.push([event.type,current]),clear:current=>cleared.push(current)};

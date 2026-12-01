@@ -1,15 +1,58 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
 function fixture(handler){
- const stored=new Map(),requests=[],elements=new Map(),element=id=>{if(!elements.has(id))elements.set(id,{});return elements.get(id);};
+ const stored=new Map(),requests=[],elements=new Map();
+ const element=id=>{
+  if(!elements.has(id))elements.set(id,{
+   dataset:{},children:[],textContent:'',setAttribute(){},removeAttribute(){},
+   replaceChildren(){this.children=[];this.textContent='';},append(child){this.children.push(child);},
+   focus(){},close(){this.open=false;}
+  });
+  return elements.get(id);
+ };
  const context=vm.createContext({window:{},crypto:require('node:crypto').webcrypto,sessionStorage:{getItem:k=>stored.get(k)||null,setItem:(k,v)=>stored.set(k,v),removeItem:k=>stored.delete(k)},
-  $:element,setTimeout:queueMicrotask,CustomEvent:class{constructor(type){this.type=type;}},document:{addEventListener(){},dispatchEvent(){}},t:k=>k,encodeURIComponent,
+  $:element,setTimeout:queueMicrotask,CustomEvent:class{constructor(type){this.type=type;}},document:{addEventListener(){},dispatchEvent(){},createElement:tag=>({tag})},t:k=>k,encodeURIComponent,
   fetch:async(url,options)=>{const body=JSON.parse(options.body);requests.push(body);return handler(body,requests.length);}});
  vm.runInContext(fs.readFileSync(path.join(__dirname,'../../main/webapp/account.js'),'utf8'),context);vm.runInContext("accountEmail='owner@example.test'",context);
- return {stored,requests,run:code=>vm.runInContext(code,context)};
+ return {stored,requests,element,run:code=>vm.runInContext(code,context)};
 }
 const ok=body=>({ok:true,status:200,headers:{get:()=> 'dual'},json:async()=>({ok:true,operationId:body.operationId,operationState:'COMMITTED'})});
 test('a low-storage logout refusal clearly says the account remains signed in',()=>{
  const f=fixture(body=>ok(body));assert.match(f.run("accountLogoutError({code:'INSUFFICIENT_STORAGE'})"),/未能退出登录.*仍保持登录/);
+});
+test('sign-out shows progress immediately and does not wait for read-only desktop refresh',async()=>{
+ const f=fixture(body=>ok(body));
+ f.run(`
+  let ready=false,cloudReady=true,cloudFailed=false,language='en',chats=[],current=null,keys=new Map();
+  let desktopRefreshFlight=new Promise(()=>{});
+  let finishSave;
+  function saveCloudChats(){return new Promise(resolve=>finishSave=resolve);}
+  function updateConnection(){} function newChat(){if(accountEmail)throw Error('Guest opened under old account');}
+  const StarStore={setGuestMode(){},saveKeys(){},loadHistory(){return null;}};
+  $('accountSettings').open=true;
+ `);
+ const leaving=f.run("$('accountLogout').onclick()");
+ assert.equal(f.run("$('accountLogout').textContent"),'正在保存更改…');
+ assert.equal(f.run("$('accountLogout').disabled"),true);
+ assert.deepEqual(f.requests,[]);
+ f.run('finishSave()');await leaving;
+ assert.equal(f.run('accountEmail'),'');
+ assert.equal(f.run("$('accountSettings').open"),false);
+ assert.equal(f.requests[0].action,'logout');
+});
+
+test('sign-out leaves account and settings visible if a preceding save fails',async()=>{
+ const f=fixture(body=>ok(body));
+ f.run(`
+  function saveCloudChats(){return Promise.reject(Error('cloud write failed'));}
+  const errorText=value=>value;
+  $('accountSettings').open=true;
+ `);
+ await f.run("$('accountLogout').onclick()");
+ assert.equal(f.run('accountEmail'),'owner@example.test');
+ assert.equal(f.run("$('settingsStatus').textContent"),'cloud write failed');
+ assert.equal(f.run("$('accountSettings').open"),true);
+ assert.equal(f.run("$('accountLogout').disabled"),false);
+ assert.deepEqual(f.requests,[]);
 });
 test('a committed login replay whose session ended is not reported as a successful sign in',async()=>{
  const f=fixture(body=>({ok:true,status:200,headers:{get:()=> 'dual'},json:async()=>({ok:false,code:'SESSION_ENDED',operationId:body.operationId,operationState:'COMMITTED'})}));
@@ -73,6 +116,53 @@ test('a change of account cancels a pending sign-out retry',async()=>{
  const f=fixture(()=>{f.run("accountEmail='other@example.test'");return new Response('Busy',{status:429});});
  await assert.rejects(f.run("accountRequest({action:'logout'})"));
  assert.equal(f.requests.length,1);
+});
+
+test('a busy avatar upload retries the same photo and operation identity',async()=>{
+ const f=fixture((body,n)=>n===1?new Response(JSON.stringify({code:'AVATAR_BUSY',operationState:'NOT_STARTED'}),{status:429}):ok(body));
+ await f.run("accountRequest({action:'setAvatar',avatar:'test-image'})");
+ assert.equal(f.requests.length,2);
+ assert.deepEqual(f.requests[0],f.requests[1]);
+ assert.equal(f.requests[1].expectedEmail,'owner@example.test');
+ assert.equal(f.stored.size,0);
+});
+
+test('an ambiguous avatar refusal keeps the identity without retrying',async()=>{
+ const f=fixture(()=>new Response(JSON.stringify({code:'MEMORY_BUSY',operationState:'UNKNOWN'}),{status:429}));
+ await assert.rejects(f.run("accountRequest({action:'setAvatar',avatar:'test-image'})"));
+ assert.equal(f.requests.length,1);
+ assert.deepEqual([...f.stored.values()],[f.requests[0].operationId]);
+});
+
+test('default avatar design follows the account across page loads and display names',()=>{
+ const first=fixture(),nextPage=fixture();
+ first.run("accountDisplayName='First Name';renderAccountAvatars()");
+ nextPage.run("accountDisplayName='Changed Name';renderAccountAvatars()");
+ const header=first.element('accountAvatar');
+ assert.match(header.dataset.pattern,/^[0-7]$/);
+ assert.match(header.dataset.tint,/^[0-7]$/);
+ assert.equal(header.textContent,'');
+ assert.deepEqual(first.element('personalizationAvatar').dataset,header.dataset);
+ assert.deepEqual(nextPage.element('accountAvatar').dataset,header.dataset);
+ nextPage.run("accountEmail='another@example.test';renderAccountAvatars()");
+ assert.notDeepEqual(nextPage.element('accountAvatar').dataset,header.dataset);
+});
+
+test('a custom avatar replaces the design and resetting it brings back the same design',()=>{
+ const f=fixture();
+ f.run('renderAccountAvatars()');
+ const header=f.element('accountAvatar'),defaultDesign={...header.dataset};
+ f.run("accountAvatarData='test-image';renderAccountAvatars()");
+ assert.deepEqual(header.dataset,{});
+ assert.deepEqual(header.children,[{tag:'img',alt:'',src:'data:image/jpeg;base64,test-image'}]);
+ assert.equal(f.element('resetAccountAvatar').hidden,false);
+ f.run("accountAvatarData='';renderAccountAvatars()");
+ assert.deepEqual(header.dataset,defaultDesign);
+ assert.equal(header.children.length,0);
+ assert.equal(f.element('resetAccountAvatar').hidden,true);
+ f.run("accountEmail='';renderAccountAvatars()");
+ assert.equal(header.hidden,true);
+ assert.deepEqual(header.dataset,{});
 });
 
 test('logout waits for the in-flight account check without querying availability again',async()=>{

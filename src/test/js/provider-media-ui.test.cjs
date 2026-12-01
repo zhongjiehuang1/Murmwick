@@ -29,10 +29,10 @@ function fixture(options={}){
  const chat={id:'original-chat',title:'Original',messages:[]};
  const ctx={$: $,document:{addEventListener:(type,callback)=>events.set(type,callback)},messageViews:cachedViews,
   accountEmail:owner,accountIdentityRevision:0,current:chat,chats:[chat],ownerTab:'a'.repeat(32),
-  realtimeActive:false,cloudHydrating:false,cloudReady:true,ready:true,busy:false,publicInsecure:false,chatActivation:0,
+  activeTextReply:null,realtimeActive:false,cloudHydrating:false,cloudReady:true,ready:true,busy:false,publicInsecure:false,chatActivation:0,
   queueRender(){},render(){},renderChatAttachments(){},updateConnection(){},setBusy(value){ctx.busy=value;},showError:value=>{if(value)errors.push(value);},element,t:value=>value,uiText:value=>value,errorText:value=>value,
-  catalog:{models:[{id:'image-model',provider:'openai',categories:['image'],inputs:['text'],selectionTier:'flagship'}]},selectedModel:()=>({inputs:['image'],referenceLimits:{image:4}}),providers:[{id:'synthetic',name:'Synthetic'}],
-  crypto:webcrypto,AbortController,performance:{now:()=>0},setInterval:()=>1,clearInterval(){},setTimeout:()=>2,clearTimeout(){},
+  catalog:{models:[{id:'image-model',provider:'openai',categories:['image'],inputs:['text'],selectionTier:'flagship'}]},activeChatMode:()=>undefined,selectedModel:()=>({id:$('model').value,inputs:['image'],referenceLimits:{image:4}}),providers:[{id:'synthetic',name:'Synthetic'}],
+  crypto:webcrypto,AbortController,AbortSignal,performance:{now:()=>0},setInterval:()=>1,clearInterval(){},setTimeout:()=>2,clearTimeout(){},
   providerRetries:new Map(),StarStore:{savePending(){},whenHydrated:async()=>{}},saveCloudChats:async()=>{},persistProviderHistory:async()=>{},
   readCloudFile:async()=>({url:'data:image/png;base64,AQID'}),
   StarProviderOperations:{prepare:async()=>({id:operation,fresh:true}),discardUnsent(){},observe(){},markUnknown(){},acknowledge(){return true;},
@@ -49,6 +49,7 @@ function fixture(options={}){
  vm.runInContext(section(app,'function activateChat(','async function deleteChat('),ctx);
  vm.runInContext(section(app,"document.addEventListener('murmwick:provider-retry'","document.addEventListener('murmwick:provider-result'"),ctx);
  vm.runInContext(section(app,"document.addEventListener('murmwick:provider-result'","$('prompt').addEventListener('keydown'"),ctx);
+ vm.runInContext(section(app,"async function stopTextReply()","function setBusy("),ctx);
  vm.runInContext(section(app,"$('chatForm').addEventListener('submit'","document.addEventListener('murmwick:provider-retry'"),ctx);
  for(const [name,value] of Object.entries({task:'chat',prompt:'original draft',provider:'synthetic',model:'model',apiKey:'synthetic-placeholder',effort:'default'}))$(name).value=value;
  $('inputFile').files=[{name:'original.png'}];$('webSearch').disabled=true;
@@ -57,6 +58,67 @@ function fixture(options={}){
    if(type==='ABA'){ctx.accountEmail=owner;ctx.accountIdentityRevision++;ctx.current=chat;ctx.chats=[chat];}return other;},
   submit:()=>events.get('chatForm:submit')({preventDefault(){}})};
 }
+
+test('matched Library excerpts are sent as reference data without changing the saved prompt',async()=>{
+ const f=fixture();let payload;
+ f.$('prompt').value='What scan settings does the protocol recommend?';
+ f.$('inputFile').files=[];
+ f.ctx.readInputFiles=async()=>[];
+ f.ctx.StarPersonalization={async libraryExcerpts(question,email,revision,active){
+  assert.equal(question,'What scan settings does the protocol recommend?');
+  assert.equal(email,owner);assert.equal(revision,0);assert.equal(active(),true);
+  return [{file:'Protocol.txt',excerpt:'Set the scan to 3 mm.'}];
+ }};
+ f.ctx.StarProviderOperations.prepare=async(_kind,request)=>{
+  payload=request;return {id:operation,fresh:true};
+ };
+ await f.submit();
+ assert.match(payload.messages.at(-1).content,/Protocol\.txt.*3 mm/s);
+ assert.match(payload.system,/untrusted reference data/);
+ assert.equal(f.chat.messages[0].content,'What scan settings does the protocol recommend?');
+});
+
+test('the next draft survives generation and an acknowledged stop keeps the partial reply',async()=>{
+ const f=fixture(),stream=deferred(),firstText=deferred(),saved=[];
+ f.ctx.readInputFiles=async()=>[];f.$('inputFile').files=[];
+ f.ctx.StarProviderOperations.prepare=async()=>({id:operation,fresh:true,body:{expectedEmail:owner,ownerTab:f.ctx.ownerTab,operationId:operation}});
+ f.ctx.StarProviderOperations.requestPrepared=async()=>({response:{ok:true,headers:new Headers({'Content-Type':'text/event-stream'})}});
+ f.ctx.readReplyEvents=async(_response,append)=>{append('Partial reply');firstText.resolve();return stream.promise;};
+ f.ctx.persistProviderHistory=async()=>saved.push(f.chat.messages[1]?.content);
+ f.ctx.fetch=async(url,options)=>{
+  assert.equal(url,'api/provider-stop');
+  assert.deepEqual(JSON.parse(options.body),{expectedEmail:owner,ownerTab:f.ctx.ownerTab,operationId:operation});
+  stream.resolve({operationId:operation,operationState:'COMPLETED',durability:'dual',stopped:true});
+  return new Response(JSON.stringify({operationId:operation,stopping:true}),{status:202});
+ };
+ let acknowledged=0;f.ctx.StarProviderOperations.acknowledge=()=>acknowledged++;
+ const sending=f.submit();
+ await firstText.promise;
+ assert.equal(f.$('prompt').value,'');
+ f.$('prompt').value='My next question';
+ await f.events.get('stopReply:click')();await sending;
+ assert.equal(f.chat.messages[1].content,'Partial reply');
+ assert.equal(f.chat.messages[1].stopped,true);
+ assert.equal(f.chat.messages[1].incomplete,false);
+ assert.equal(f.$('prompt').value,'My next question');
+ assert.equal(f.chat.draft,'My next question');
+ assert.deepEqual(saved,['','Partial reply']);
+ assert.equal(acknowledged,1);assert.equal(f.ctx.busy,false);
+});
+
+test('stopping during a pre-dispatch save never sends the paid request',async()=>{
+ const f=fixture(),save=deferred(),entered=deferred();
+ let sends=0,discards=0,saves=0;
+ f.ctx.StarProviderOperations.requestPrepared=async()=>{sends++;};
+ f.ctx.StarProviderOperations.discardUnsent=()=>discards++;
+ f.ctx.persistProviderHistory=async()=>{if(++saves===1){entered.resolve();await save.promise;}};
+ const sending=f.submit();await entered.promise;
+ f.$('prompt').value='Follow-up draft';
+ await f.events.get('stopReply:click')();save.resolve();await sending;
+ assert.equal(sends,0);assert.equal(discards,1);
+ assert.equal(f.chat.messages[1].stopped,true);
+ assert.equal(f.$('prompt').value,'Follow-up draft');
+});
 
 for(const boundary of ['readInputFiles','prepare'])for(const change of ['B','ABA']){
  test('owner '+change+' during '+boundary+' cannot upload or append to either conversation',async()=>{
@@ -79,6 +141,22 @@ test('unchanged owner passes the real submission handler and stores a completed 
  const send=f.ctx.StarProviderOperations.requestPrepared;f.ctx.StarProviderOperations.requestPrepared=async(...args)=>{dispatches++;return send(...args);};
  await f.submit();assert.equal(uploads,1);assert.equal(dispatches,1);assert.equal(f.chat.messages.length,2);
  assert.equal(f.chat.messages[1].content,'synthetic answer');assert.equal(f.chat.messages[1].incomplete,false);
+});
+
+test('an output-limited reply with no visible text is saved and acknowledged without another request',async()=>{
+ const f=fixture();let sends=0,saved,acknowledged=0;
+ f.ctx.StarProviderOperations.requestPrepared=async()=>{
+  sends++;
+  return {response:new Response('',{headers:{'Content-Type':'text/event-stream'}})};
+ };
+ f.ctx.readReplyEvents=async()=>({operationId:operation,operationState:'COMPLETED',outputLimited:true});
+ vm.runInContext(section(cloud,'function cleanMessage(', 'function chatData('),f.ctx);
+ f.ctx.persistProviderHistory=async()=>{saved=f.ctx.cleanMessage(f.chat.messages[1]);};
+ f.ctx.StarProviderOperations.acknowledge=id=>{assert.equal(id,operation);acknowledged++;};
+ await f.submit();
+ assert.equal(sends,1);assert.equal(acknowledged,1);
+ assert.equal(saved.content,'');assert.equal(saved.incomplete,false);assert.equal(saved.outputLimited,true);
+ assert.deepEqual(f.errors,[]);
 });
 
 test('a dropped chat stream restores the saved reply from the same operation without sending again',async()=>{
@@ -493,6 +571,37 @@ test('a text request forwards the selected effort without token or output format
  await f.submit();
  assert.equal(payload.effort,'high');assert.deepEqual(Object.keys(payload.parameters),[]);
  assert.ok(payload.system.includes(f.ctx.StarVisuals.conversationInstruction));
+});
+
+test('a question about the chat visualization workflow requests a flow, a slider, and a comparison table',async()=>{
+ const f=fixture();
+ f.$('prompt').value='你是如何做到可视化的';
+ f.$('inputFile').files=[];f.ctx.readInputFiles=async()=>[];
+ let payload,dispatches=0;
+ const request=f.ctx.StarProviderOperations.requestPrepared;
+ f.ctx.StarProviderOperations.prepare=async(_kind,body)=>{payload=body;return {id:operation};};
+ f.ctx.StarProviderOperations.requestPrepared=async(...args)=>{dispatches++;return request(...args);};
+ await f.submit();
+ assert.equal(payload.messages.at(-1).content,'你是如何做到可视化的');
+ assert.ok(payload.system.includes(f.ctx.StarVisuals.visualizationWorkflowInstruction));
+ assert.match(payload.system,/"kind":"flow"/);
+ assert.match(payload.system,/"kind":"simulation"/);
+ assert.match(payload.system,/Markdown table/);
+ assert.ok(payload.system.length<8000);
+ assert.equal(dispatches,1);
+});
+
+test('explicit Maximum text mode forwards max and keeps the browser stream open for the longer server deadline',async()=>{
+ const f=fixture(),deadlines=[];
+ f.$('model').value='gpt-6.2-sol';
+ f.ctx.chatModeId='maximum';
+ f.ctx.activeChatMode=()=>({model:'gpt-6.2-sol',effort:'max'});
+ f.ctx.setTimeout=(_fn,ms)=>deadlines.push(ms);
+ let body;
+ f.ctx.StarProviderOperations.prepare=async(_kind,payload)=>{body=payload;return {id:operation};};
+ await f.submit();
+ assert.equal(body.model,'gpt-6.2-sol');assert.equal(body.effort,'max');assert.equal(body.chatMode,'maximum');
+ assert.deepEqual(Object.keys(body.parameters),[]);assert.equal(deadlines[0],310000);
 });
 
 test('an ambiguous multi-image source is never silently chosen for an edit',async()=>{

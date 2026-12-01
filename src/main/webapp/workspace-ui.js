@@ -49,7 +49,8 @@
   const updatePicker = () => {
     const model = byId('model');
     const selected = model?.selectedOptions?.[0];
-    byId('quickModelName').textContent = model && model.value && selected ? selected.textContent : (isChinese() ? '选择模型' : 'Choose model');
+    byId('quickModelName').textContent = activeChatMode() ? (isChinese() ? '聊天' : 'Chat')
+      : model && model.value && selected ? selected.textContent : (isChinese() ? '选择模型' : 'Choose model');
     picker.disabled = library.disabled;
   };
   const syncSidebar = () => {

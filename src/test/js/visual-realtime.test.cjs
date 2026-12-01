@@ -49,6 +49,40 @@ test('voice cards preserve bounded visual data and reject invalid bar values',()
  assert.equal(visuals.voiceVisual(JSON.stringify({...steps,items:Array(9).fill(steps.items[0])})),null);
 });
 
+test('first-party visualization questions qualify for local examples without overriding custom requests',()=>{
+ for(const question of ['你是如何做到可视化的','你是怎么做到这种可视化的？','Murmwick 的可视化怎么实现？']){
+  assert.equal(visuals.visualizationWorkflowLanguage(question),'zh');
+ }
+ assert.equal(visuals.visualizationWorkflowLanguage('How do you render these visualizations in this chat?'),'en');
+ for(const question of ['用一句话说你是如何做到可视化的','你是如何做到可视化的？不要表格','如何在 Python 里实现可视化？','What is a bar chart?']){
+  assert.equal(visuals.visualizationWorkflowLanguage(question),'');
+ }
+});
+
+test('flow diagrams accept bounded stages with user-readable details',()=>{
+ const flow={version:1,kind:'flow',title:'Pipeline',items:[{label:'Input',detail:'Read the data'},{label:'Render',detail:'Draw the chart'}]};
+ assert.deepEqual(visuals.validateExplanation(JSON.stringify(flow)),flow);
+ assert.equal(visuals.validateExplanation(JSON.stringify({...flow,items:[{label:'Missing details'},flow.items[1]]})),null);
+ assert.equal(visuals.validateExplanation(JSON.stringify({...flow,items:Array(9).fill(flow.items[0])})),null);
+});
+
+test('a reply simulation recalculates its display from bounded data and resets to the initial values',()=>{
+ const spec={version:1,kind:'simulation',title:'Illustration',description:'Illustrative inputs',outputLabel:'Score',unit:'%',base:10,
+  inputs:[{label:'Confidence',min:0,max:100,value:40,step:1,weight:0.5}],thresholds:[{minimum:50,label:'Review'}]};
+ assert.deepEqual(visuals.validateExplanation(JSON.stringify(spec)),spec);
+ assert.equal(visuals.validateExplanation(JSON.stringify({...spec,inputs:[{...spec.inputs[0],step:0}]})),null);
+ const document={createElement:tag=>({tag,children:[],append(...nodes){this.children.push(...nodes);},setAttribute(){},addEventListener(name,fn){this[name]=fn;}})};
+ const context=vm.createContext({document});
+ vm.runInContext(fs.readFileSync(path.join(root,'visuals.js'),'utf8'),context);
+ let panel;
+ context.placeholder={textContent:JSON.stringify(spec),classList:{contains:()=>false},parentElement:{replaceWith:value=>{panel=value;}}};
+ vm.runInContext('StarVisuals.enhance({querySelectorAll:()=>[placeholder]})',context);
+ const slider=panel.children[2].children[0].children[1],output=panel.children[3],reset=panel.children[4];
+ assert.match(output.textContent,/30/);
+ slider.value='80';slider.input();assert.match(output.textContent,/50.*Review/);
+ reset.onclick();assert.match(output.textContent,/30/);assert.doesNotMatch(output.textContent,/Review/);
+});
+
 test('voice visuals follow their spoken section and merge across the tool continuation',()=>{
  const source=fs.readFileSync(path.join(root,'advanced.js'),'utf8'),messages=[];
  const state={transcription:false,currentResponse:'current',ignoredResponses:new Set(['interrupted'])};

@@ -484,10 +484,20 @@ test('a successful background chat save stays silent while it is pending',async(
  assert.equal(f.element('workspaceActivity').hidden,true);
  release({revision:1});await save;assert.equal(f.element('workspaceActivity').hidden,true);
 });
-test('an unconfirmed background chat save still displays its failure',async()=>{
+test('an unconfirmed background chat save leaves reporting to its caller',async()=>{
  const f=fixture(()=>{throw Error('connection lost');});
  await assert.rejects(f.run("workspaceRequest({action:'saveChat',id:'draft',title:'Draft',data:{draft:'typing',messages:[]},revision:0})"),e=>e.code==='OPERATION_PENDING'&&!!e.operationId);
- assert.equal(f.element('workspaceActivity').hidden,false);assert.match(f.element('workspaceActivity').textContent,/not confirmed/);
+ assert.equal(f.element('workspaceActivity').hidden,true);assert.equal(f.element('workspaceActivity').textContent,'');
+});
+test('a quiet Library read stays quiet across transient retries and a final refusal',async()=>{
+ const f=fixture(()=>({__http:429,__retryAfter:'1',body:{code:'MEMORY_BUSY',error:'Server memory busy'}}),undefined,{setTimeout:queueMicrotask});
+ await assert.rejects(f.run("sendWorkspaceRequest({action:'listFiles'},'owner@example.test',0,true)"),{code:'MEMORY_BUSY'});
+ assert.equal(f.requests.length,3);assert.equal(f.element('workspaceActivity').hidden,true);
+});
+test('a small chat save retries its original identity without creating a page-wide notice',async()=>{
+ let calls=0;const f=fixture(()=>++calls===1?{__http:429,__retryAfter:'1',body:{code:'CHAT_SAVE_BUSY',operationState:'NOT_STARTED'}}:{revision:1},undefined,{setTimeout:queueMicrotask});
+ await f.run("workspaceRequest({action:'saveChat',id:'busy-chat',title:'original',data:{messages:[]},revision:0})");
+ assert.deepEqual(f.requests[0],f.requests[1]);assert.equal(f.element('workspaceActivity').hidden,true);assert.equal(f.stored.size,0);
 });
 test('a background chat save completing does not hide a concurrent foreground request',async()=>{
  const pending=new Map(),f=fixture(request=>new Promise(resolve=>pending.set(request.action,resolve)));

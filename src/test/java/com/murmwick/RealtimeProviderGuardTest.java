@@ -19,6 +19,26 @@ class RealtimeProviderGuardTest {
     }
     static String connect(String operation){return ModelGateway.JSON.createObjectNode().put("type","murmwick.connect").put("operationId",operation).put("ownerTab","a".repeat(32)).put("provider","openai").put("model","gpt-realtime-2.1").put("apiKey","test-only-no-real-api-key").toString();}
     static RealtimeBridge.Downstream output(List<String> messages){return new RealtimeBridge.Downstream(){public CompletionStage<Void> send(String text){messages.add(text);return CompletableFuture.completedFuture(null);}public void close(){}};}
+    @Test void maximumTextModeKeepsLiveWithinItsSupportedEffortRange()throws Exception {
+        try(var h=new ProviderOperationsTest.Harness()){
+            String id=UUID.randomUUID().toString();
+            var input=(com.fasterxml.jackson.databind.node.ObjectNode)ModelGateway.JSON.readTree(connect(id));
+            input.put("model","gpt-live-1.1").put("chatMode","maximum");
+            List<String> sent=new ArrayList<>();
+            RealtimeBridge bridge=new RealtimeBridge(output(new ArrayList<>()),
+                (model,key,incoming,closed,failed)->CompletableFuture.completedFuture(new RealtimeBridge.Socket(){
+                    public CompletionStage<Void> send(String text){sent.add(text);return CompletableFuture.completedFuture(null);}
+                    public void close(){}
+                }),new Guard(h));
+            try {
+                bridge.receive(input.toString());
+                assertEquals(1,sent.size());
+                JsonNode backend=ModelGateway.JSON.readTree(sent.get(0)).path("session").path("delegation").path("responses");
+                assertEquals("gpt-6.2-sol",backend.path("model").asText());
+                assertEquals("xhigh",backend.path("reasoning").path("effort").asText());
+            } finally {bridge.close(false);}
+        }
+    }
     @Test void onlyOneProviderSocketCanOpenForTheSameDurableLiveSessionId()throws Exception {
         try(var h=new ProviderOperationsTest.Harness()){
             String id=UUID.randomUUID().toString();AtomicInteger opens=new AtomicInteger();AtomicReference<Consumer<String>> upstream=new AtomicReference<>();List<String> messages=new ArrayList<>();Guard firstGuard=new Guard(h);

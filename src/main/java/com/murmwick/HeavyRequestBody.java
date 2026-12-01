@@ -9,12 +9,14 @@ import java.util.concurrent.Semaphore;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /** One shared JVM slot covers body expansion, SQL result loading and response
- * serialization. Small status and session-control requests bypass it; a bounded login instead
- * requires its own one-request slot, never unbounded parallel password hashing.
+ * serialization. Small status and session-control requests bypass it. Bounded
+ * login, authenticated avatar changes and small chat saves each have a one-request slot.
  * The first 16 KiB are bounded even when a client lies about Content-Length. */
 final class HeavyRequestBody implements AutoCloseable {
     static final int SMALL_LIMIT=16*1024;
     private static final Semaphore LOGIN_SLOT=new Semaphore(1);
+    private static final Semaphore AVATAR_SLOT=new Semaphore(1);
+    private static final Semaphore CHAT_SAVE_SLOT=new Semaphore(1);
     private final Runnable release;
     private final AtomicBoolean closed=new AtomicBoolean();
     final byte[] bytes;
@@ -22,7 +24,7 @@ final class HeavyRequestBody implements AutoCloseable {
     static HeavyRequestBody read(HttpServletRequest request,int limit,String endpoint)throws IOException {
         InputStream stream=request.getInputStream();byte[] first=stream.readNBytes(Math.min(limit,SMALL_LIMIT)+1);
         if(first.length>limit)throw tooLarge();
-        boolean light=false,login=false;
+        boolean light=false,login=false,avatar=false,chatSave=false;
         JsonNode chatPage=null;
         if(first.length<=SMALL_LIMIT){
             try(var parser=ModelGateway.JSON.getFactory().createParser(first)){
@@ -30,6 +32,8 @@ final class HeavyRequestBody implements AutoCloseable {
                 JsonNode parsed=ModelGateway.JSON.readTree(parser);
                 if(parser.nextToken()==null){
                     light=smallRequest(endpoint,parsed);login=boundedLogin(endpoint,parsed);
+                    avatar=boundedAvatar(endpoint,parsed,request);
+                    chatSave=boundedChatSave(endpoint,parsed,request);
                     if("/api/workspace".equals(endpoint) && isChatPage(parsed)) chatPage=parsed;
                 }
             }catch(com.fasterxml.jackson.core.JsonProcessingException malformed){/* Normal parser reports invalid JSON. */}
@@ -38,6 +42,12 @@ final class HeavyRequestBody implements AutoCloseable {
         if(login){
             if(!LOGIN_SLOT.tryAcquire())throw new StorageFailure(429,"ACCOUNT_BUSY","服务器正在处理登录请求，请保留原操作编号后查询或重试。");
             release=LOGIN_SLOT::release;
+        }else if(avatar){
+            if(!AVATAR_SLOT.tryAcquire())throw new StorageFailure(429,"AVATAR_BUSY","头像正在保存，请稍后重试。");
+            release=AVATAR_SLOT::release;
+        }else if(chatSave){
+            if(!CHAT_SAVE_SLOT.tryAcquire())throw new StorageFailure(429,"CHAT_SAVE_BUSY","聊天正在同步，请稍后重试。");
+            release=CHAT_SAVE_SLOT::release;
         }else if(!light){
             ProviderAdmission.Lease lease;
             if(chatPage!=null && ownsSession(request,chatPage.path("expectedEmail").textValue()))
@@ -81,7 +91,30 @@ final class HeavyRequestBody implements AutoCloseable {
         Set<String> fields=Set.of("action","email","password","operationId");
         var names=value.fieldNames();while(names.hasNext()){String name=names.next();if(!fields.contains(name)||!value.path(name).isTextual())return false;}
         if(!"login".equals(value.path("action").asText())||value.path("email").asText().length()>254||value.path("password").asText().length()>256)return false;
-        String operation=value.path("operationId").asText();
+        return canonicalOperationId(value.path("operationId").textValue());
+    }
+    private static boolean boundedAvatar(String endpoint,JsonNode value,HttpServletRequest request){
+        if (!"/api/account".equals(endpoint) || value==null || !value.isObject() || value.size()!=4
+                || !"setAvatar".equals(value.path("action").textValue())) return false;
+        String email=value.path("expectedEmail").textValue();
+        JsonNode image=value.path("avatar");
+        return email!=null && !email.isBlank() && email.length()<=254
+            && (image.isNull() || (image.isTextual() && image.textValue().length()<=AccountAvatar.MAX_ENCODED_CHARS))
+            && canonicalOperationId(value.path("operationId").textValue()) && ownsSession(request,email);
+    }
+    private static boolean boundedChatSave(String endpoint,JsonNode value,HttpServletRequest request){
+        if (!"/api/workspace".equals(endpoint) || value==null || !value.isObject() || value.size()!=7
+                || !"saveChat".equals(value.path("action").textValue())) return false;
+        String email=value.path("expectedEmail").textValue(),id=value.path("id").textValue(),title=value.path("title").textValue();
+        JsonNode revision=value.path("revision");
+        return email!=null && !email.isBlank() && email.length()<=254
+            && id!=null && id.matches("[A-Za-z0-9_-]{1,100}") && title!=null && !title.isBlank() && title.length()<=200
+            && revision.isIntegralNumber() && revision.canConvertToLong() && revision.longValue()>=0
+            && value.path("data").isObject() && canonicalOperationId(value.path("operationId").textValue())
+            && ownsSession(request,email);
+    }
+    private static boolean canonicalOperationId(String operation){
+        if(operation==null||operation.length()!=36)return false;
         try{return java.util.UUID.fromString(operation).toString().equals(operation);}catch(IllegalArgumentException invalid){return false;}
     }
     private static boolean smallRequest(String endpoint,JsonNode value){

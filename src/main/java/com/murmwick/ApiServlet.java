@@ -55,9 +55,11 @@ public final class ApiServlet extends HttpServlet {
     }
     protected void doPost(HttpServletRequest req,HttpServletResponse res)throws IOException {
         String path=req.getPathInfo();boolean mediaQuery="/provider-media".equals(path),query=mediaQuery||"/provider-operation".equals(path);
-        if(!query&&!java.util.Set.of("/chat","/run","/batch","/check","/memory-extract").contains(String.valueOf(path))){error(res,404,"接口不存在。");return;}
+        boolean stop="/provider-stop".equals(path);
+        if(!stop&&!query&&!java.util.Set.of("/chat","/run","/batch","/check","/memory-extract").contains(String.valueOf(path))){error(res,404,"接口不存在。");return;}
         if(!"web".equals(req.getHeader("X-Murmwick-Client"))||req.getContentType()==null||!req.getContentType().toLowerCase(java.util.Locale.ROOT).startsWith("application/json")){error(res,415,"请使用本站的 JSON 接口。");return;}
         if(!DeploymentConfig.allowsOrigin(req.getHeader("Origin"))){error(res,403,"请求来源不受支持。");return;}
+        if(stop){stopProviderStream(req,res);return;}
         ProviderAdmission.Lease admission=ProviderAdmission.tryEnter();
         if(admission==null){res.setHeader("Cache-Control","no-store");res.setHeader("Retry-After","1");providerFailure(res,429,"PROVIDER_BUSY",null,"模型请求或结果读取繁忙，请保留原操作编号后查询或重试。");return;}
         ProviderOperations.Ticket ticket=null;String operation=null;
@@ -67,6 +69,7 @@ public final class ApiServlet extends HttpServlet {
             ((com.fasterxml.jackson.databind.node.ObjectNode)input).remove("_murmwickFrozenMemory");
             operation=FileStorage.operationId(input.path("operationId").asText());
             if(!query&&input.has("provider"))Catalog.requireOpen(input.path("provider").asText());
+            if(path.equals("/run")||path.equals("/chat"))Catalog.requireCurrentWebModel(input.path("model").asText());
             FileStorage service=FileStorage.get();service.ensureReady();if(service.atomic==null)throw StorageFailure.unavailable();
             AccountServlet.providerIdle(service,req.getSession(false),!input.path("expectedEmail").asText().isBlank());
             if(input.has("guestImport")&&(!mediaQuery||!input.path("guestImport").isBoolean()))throw new StorageFailure(400,"INVALID_PROVIDER_OPERATION","访客导入仅适用于明确的只读图片请求。");
@@ -119,6 +122,20 @@ public final class ApiServlet extends HttpServlet {
             else providerFailure(res,503,"PROVIDER_OPERATION_UNKNOWN",operation,"模型操作结果尚未确认，请保留原编号后查询或重试。");
         }finally{admission.close();}
     }
+    private void stopProviderStream(HttpServletRequest req,HttpServletResponse res)throws IOException {
+        res.setHeader("Cache-Control","no-store");
+        byte[] raw=req.getInputStream().readNBytes(1025);
+        var invalid=ModelGateway.JSON.createObjectNode().put("stopping",false);
+        if(raw.length>1024){send(res,413,invalid);return;}
+        com.fasterxml.jackson.databind.JsonNode input;
+        try{input=ModelGateway.JSON.readTree(raw);}catch(JsonProcessingException malformed){send(res,400,invalid);return;}
+        if(input==null||!input.isObject()||input.size()!=3||!input.path("expectedEmail").isTextual()
+                ||!input.path("ownerTab").asText().matches("[0-9a-f]{32}")){send(res,400,invalid);return;}
+        String operation=input.path("operationId").asText();
+        if(!operation.matches("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")){send(res,400,invalid);return;}
+        if(!ChatStreamStop.request(req.getSession(false),input,operation)){send(res,404,invalid);return;}
+        send(res,202,ModelGateway.JSON.createObjectNode().put("stopping",true).put("operationId",operation));
+    }
     private void runProvider(HttpServletRequest req,HttpServletResponse res,com.fasterxml.jackson.databind.JsonNode request,String path,ProviderOperations operations,ProviderOperations.Owner owner,ProviderOperations.Ticket ticket)throws Exception {
         ResultReadGate readGate=resultReadGate(req,request,owner);
         com.fasterxml.jackson.databind.node.ObjectNode result;int status=200;
@@ -140,11 +157,16 @@ public final class ApiServlet extends HttpServlet {
                 com.fasterxml.jackson.databind.node.ObjectNode verified=(com.fasterxml.jackson.databind.node.ObjectNode)request.deepCopy();
                 KimiContext.hydrate(verified,owner.identity(),KimiContext.configuredKey());request=verified;
             }
+            if(task.equals("chat")&&request.path("stream").asBoolean()){
+                try(var stop=ChatStreamStop.register(req.getSession(false),request,ticket.operation)){
+                    var retrieved=search.enrich((com.fasterxml.jackson.databind.node.ObjectNode)request);
+                    var materialized=MemoryPrompt.materialize((com.fasterxml.jackson.databind.node.ObjectNode)request);
+                    relayStream(res,ModelGateway.prepare(materialized,true),retrieved,operations,owner,ticket,readGate,stop);
+                }
+                return;
+            }
             SearchGateway.Result retrieved=task.equals("chat")?search.enrich((com.fasterxml.jackson.databind.node.ObjectNode)request):null;
             if(task.equals("chat"))request=MemoryPrompt.materialize((com.fasterxml.jackson.databind.node.ObjectNode)request);
-            if(task.equals("chat")&&request.path("stream").asBoolean()){
-                relayStream(res,ModelGateway.prepare(request,true),retrieved,operations,owner,ticket,readGate);return;
-            }
             result=task.equals("chat")?gateway.chat(request):media.run(request);if(task.equals("image"))GeneratedImages.save(req,request,result);enrich(result,retrieved);
             if(result.has("providerReasoning"))KimiContext.protectConfiguredResult(result,owner.identity());
         }
@@ -152,14 +174,22 @@ public final class ApiServlet extends HttpServlet {
         send(res,status,authorized.result());
     }
     void relayStream(HttpServletResponse res,ModelGateway.Prepared prepared,SearchGateway.Result retrieved,ProviderOperations operations,ProviderOperations.Owner owner,ProviderOperations.Ticket ticket,ResultReadGate readGate)throws Exception {
+        relayStream(res,prepared,retrieved,operations,owner,ticket,readGate,null);
+    }
+    void relayStream(HttpServletResponse res,ModelGateway.Prepared prepared,SearchGateway.Result retrieved,ProviderOperations operations,ProviderOperations.Owner owner,ProviderOperations.Ticket ticket,ResultReadGate readGate,ChatStreamStop stop)throws Exception {
         StringBuilder text=new StringBuilder(),summary=new StringBuilder();var completed=ModelGateway.JSON.createObjectNode();boolean[] detached={false},notified={false};
-        streams.run(prepared,(event,data)->{
+        try{
+          if(stop!=null)stop.check();
+          streams.run(prepared,(event,data)->{
+            if(stop!=null)stop.check();
             if(event.equals("delta"))text.append(data.path("text").asText());if(event.equals("reasoning"))summary.append(data.path("text").asText());
             if(event.equals("done")){completed.setAll(data);return;}
             if(detached[0])return;
             if(!readGate.allow()){if(!notified[0]){notified[0]=true;try{denyResultRead(res,ticket.operation,readGate.denial());}catch(IOException disconnected){detached[0]=true;}}return;}
             data.put("operationId",ticket.operation).put("operationState","SENT");try{event(res,event,data);}catch(IOException disconnected){detached[0]=true;}
-        });
+          },stop);
+        }catch(IOException failed){if(stop==null||!stop.requested())throw failed;}
+        if(stop!=null&&stop.finish())completed.removeAll().put("stopped",true);
         completed.put("text",text.toString());if(!summary.isEmpty())completed.put("reasoningSummary",summary.toString());enrich(completed,retrieved);
         if(completed.has("providerReasoning"))KimiContext.protectConfiguredResult(completed,owner.identity());
         ticket.complete(200,completed);if(detached[0])return;if(!readGate.refresh()){if(!notified[0])denyResultRead(res,ticket.operation,readGate.denial());return;}

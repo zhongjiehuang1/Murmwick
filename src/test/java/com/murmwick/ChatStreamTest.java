@@ -52,6 +52,23 @@ class ChatStreamTest {
         ModelGateway.Prepared p=ModelGateway.prepare(req,true);assertTrue(p.uri.toString().endsWith("/responses"));assertTrue(p.body.path("stream").asBoolean());assertFalse(p.body.path("store").asBoolean(true));
         Capture out=run(req,event("{\"type\":\"response.output_text.delta\",\"delta\":\"回答\"}")+event("{\"type\":\"response.completed\",\"response\":{\"usage\":{\"output_tokens\":2},\"output\":[{\"content\":[{\"type\":\"output_text\",\"text\":\"回答\"}]}]}}"),"text/event-stream");
         assertEquals("回答",out.text.toString());assertEquals(2,out.last.get("done").path("usage").path("output_tokens").asInt());
+        assertFalse(out.last.get("done").has("outputLimited"));
+    }
+    @Test void responsesOutputLimitKeepsTerminalUsageWithOrWithoutVisibleText()throws Exception{
+        ObjectNode req=request("openai").put("model","gpt-6.2-sol");
+        String response="{\"status\":\"incomplete\",\"incomplete_details\":{\"reason\":\"max_output_tokens\"},\"usage\":{\"output_tokens\":16}}";
+        String end=event("{\"type\":\"response.incomplete\",\"response\":"+response+"}");
+        for(String text:List.of("", "Partial answer")){
+            String prefix=text.isEmpty()?"":event("{\"type\":\"response.output_text.delta\",\"delta\":\""+text+"\"}");
+            Capture result=run(req,prefix+end,"text/event-stream");
+            assertEquals(text,result.text.toString());
+            assertTrue(result.last.get("done").path("outputLimited").asBoolean());
+            assertEquals(16,result.last.get("done").path("usage").path("output_tokens").asInt());
+        }
+        Capture fallback=run(req,response,"application/json");
+        assertEquals(0,fallback.deltas);
+        assertTrue(fallback.last.get("done").path("outputLimited").asBoolean());
+        assertThrows(ModelGateway.Problem.class,()->run(req,end.replace("max_output_tokens","content_filter"),"text/event-stream"));
     }
     @Test void anthropicHandlesTextBlocksAndUsage()throws Exception{
         Capture out=run(request("anthropic"),event("{\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":3}}}")+event("{\"type\":\"content_block_start\",\"content_block\":{\"type\":\"text\",\"text\":\"一\"}}")+event("{\"type\":\"content_block_delta\",\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"private\"}}")+event("{\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"二\"}}")+event("{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"max_tokens\"},\"usage\":{\"output_tokens\":2}}")+event("{\"type\":\"message_stop\"}"),"text/event-stream");

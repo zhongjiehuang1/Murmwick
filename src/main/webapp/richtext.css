@@ -16,8 +16,18 @@
 .star-explanation .star-explanation-steps,
 .star-explanation .star-explanation-bars { display: grid; gap: .7rem; margin: .65rem 0 0; }
 .star-explanation .star-explanation-steps { padding-inline-start: 1.5rem; }
+.star-explanation .star-explanation-flow { display: grid; gap: 1.15rem; list-style: none; margin: .75rem 0 0; padding: 0; }
+.star-explanation .star-explanation-flow > li { position: relative; margin: 0; padding: .65rem .85rem; border: 1px solid #ddd2ee; border-radius: .65rem; background: #f4eefb; color: #43365c; }
+.star-explanation .star-explanation-flow > li + li::before { content: ''; position: absolute; inset-block-start: -1.05rem; inset-inline-start: calc(50% - .25rem); width: .5rem; height: .72rem; background: #785aa6; clip-path: polygon(37% 0, 63% 0, 63% 60%, 100% 60%, 50% 100%, 0 60%, 37% 60%); }
+.star-explanation-flow p { color: #5f536f; }
+.star-visual-examples table caption { padding-block: .35rem; color: inherit; font-weight: 600; text-align: start; }
 .star-explanation .star-explanation-bars { list-style: none; padding: 0; }
 .star-explanation summary { cursor: pointer; font-weight: 600; }
 .star-explanation p { margin: .25rem 0 0; }
 .star-explanation-value { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .25rem 1rem; }
+.star-simulation-controls { display: grid; gap: .65rem; margin: .8rem 0; }
+.star-simulation-input { display: grid; gap: .3rem; }
+.star-simulation-input input { width: 100%; accent-color: #7659b0; }
+.star-simulation-result { display: block; margin: .6rem 0; font-weight: 700; color: #43365c; }
+.star-simulation-result + button { padding: .4rem .75rem; border: 1px solid #ded4e9; border-radius: .55rem; background: #f3edf8; color: #43365c; }
 .star-explanation progress { display: block; width: 100%; height: .65rem; margin: .25rem 0; accent-color: #6f59c7; }

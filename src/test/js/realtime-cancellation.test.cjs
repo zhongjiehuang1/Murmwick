@@ -21,7 +21,7 @@ function harness({previous,prepareGate,dispatchGate,resumeGate}={}){
   location:{href:'https://example.test/',protocol:'https:'},URL,WebSocket:Socket,AudioContext:Audio,setTimeout:()=>1,clearTimeout(){},StarProviderOperations:api});
  vm.runInContext(section('function rtSend(event){','function stopPlayback('),ctx);
  vm.runInContext(section('function finishRealtimeMapReply(state){','function interruptRealtime(){'),ctx);
- vm.runInContext(section("$('connectRealtime').onclick=async()=>{",'async function beginRecording(){'),ctx);
+ vm.runInContext(section("$('connectRealtime').onclick=()=>connectRealtime();",'async function beginRecording(){'),ctx);
  vm.runInContext(section('function endRealtime(',"$('endRealtime').onclick"),ctx);
  return {ctx,calls,sockets,operations,connect:()=>controls.connectRealtime.onclick(),cancel:()=>ctx.endRealtime('cancel',true)};
 }

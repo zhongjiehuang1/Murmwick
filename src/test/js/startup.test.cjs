@@ -3,7 +3,7 @@ const web=path.join(__dirname,'../../main/webapp');
 function deferred(){let resolve;const promise=new Promise(done=>resolve=done);return {promise,resolve};}
 function accountFixture(){
  const calls=[],pending=[],elements=new Map(),keys=new Map();
- const ctx=vm.createContext({crypto:require('node:crypto').webcrypto,sessionStorage:{getItem(){return null;},setItem(){},removeItem(){}},keys,StarStore:{setGuestMode(){},saveKeys(){}},$:id=>{if(!elements.has(id))elements.set(id,{});return elements.get(id);},t:x=>x,document:{addEventListener(){},dispatchEvent(){}},CustomEvent:class{},fetch:(url)=>{calls.push(url);const d=deferred();pending.push(d);return d.promise;}});
+ const ctx=vm.createContext({crypto:require('node:crypto').webcrypto,sessionStorage:{getItem(){return null;},setItem(){},removeItem(){}},keys,StarStore:{setGuestMode(){},saveKeys(){}},$:id=>{if(!elements.has(id))elements.set(id,{dataset:{},setAttribute(){},removeAttribute(){},replaceChildren(){},append(){}});return elements.get(id);},t:x=>x,document:{addEventListener(){},dispatchEvent(){},createElement(){return {};}},CustomEvent:class{},fetch:(url)=>{calls.push(url);const d=deferred();pending.push(d);return d.promise;}});
  vm.runInContext(fs.readFileSync(path.join(web,'account.js'),'utf8'),ctx);
  return {calls,pending,keys,run:s=>vm.runInContext(s,ctx)};
 }

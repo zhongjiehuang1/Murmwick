@@ -12,7 +12,7 @@ function makeWorkspace(saved){
  ids.browseModels.click=()=>{ids.browseModels.clicks=(ids.browseModels.clicks||0)+1};
  class MutationObserver{constructor(fn){this.fn=fn}observe(target,options){observers.push({target,options,fn:this.fn})}}
  const StarStore={preference:(key,fallback)=>saved??fallback,write(key,value){writes.push([key,value]);return true;}};
- vm.runInNewContext(src,{document:doc,MutationObserver,matchMedia:()=>wide,StarStore});doc.fire('DOMContentLoaded');
+ vm.runInNewContext(src,{document:doc,MutationObserver,matchMedia:()=>wide,StarStore,activeChatMode:()=>undefined});doc.fire('DOMContentLoaded');
  return {ids,rows,wide,doc,observers,writes,actionsSummary};
 }
 test('search filters loaded titles without changing chats and reacts to history render',()=>{

@@ -23,7 +23,7 @@ final class AtomicHttp {
     static final int MAX_MUTATION_RECEIPT_ROW_BYTES=MAX_MUTATION_RECEIPT_BYTES+(36+36+120+120)*4+32+8+2;
     @FunctionalInterface interface PhysicalAdmission {void check(Connection c,long bytes)throws Exception;}
     private static final Set<String> WORKSPACE_MUTATIONS=Set.of("upload","deleteFile","trashFile","restoreFile","saveChat","deleteChat","createFolder","renameFolder","deleteFolder","moveFile","setMemoryEnabled","deleteMemory","editMemory","saveLocalMemory","saveSemanticMemory");
-    private static final Set<String> ACCOUNT_MUTATIONS=Set.of("changePassword","addKey","selectKey","deleteKey");
+    private static final Set<String> ACCOUNT_MUTATIONS=Set.of("changePassword","addKey","selectKey","deleteKey","setAvatar");
     private AtomicHttp() { }
     static void run(HttpServletRequest original,HttpServletResponse target,FilterChain chain,FileStorage service)throws IOException,ServletException {
         run(original,target,chain,service.atomic.database,service.config,service::ensureReady,service.atomic::transientCapacity);
@@ -175,7 +175,8 @@ final class AtomicHttp {
         response.resetBuffer();response.setStatus(status);response.setContentType("application/json;charset=UTF-8");response.setHeader("Cache-Control","no-store");
         ObjectNode body=ModelGateway.JSON.createObjectNode().put("code",code).put("error",message);
         if(op!=null)body.put("operationId",op).put("operationState","UNKNOWN");
-        if("ATOMIC_WRITER_BUSY".equals(code)||"BOUNDED_READ_BUSY".equals(code)||"MEMORY_BUSY".equals(code))body.put("state","NOT_STARTED").put("operationState","NOT_STARTED");
+        if(Set.of("ATOMIC_WRITER_BUSY","BOUNDED_READ_BUSY","MEMORY_BUSY","AVATAR_BUSY","CHAT_SAVE_BUSY").contains(code))
+            body.put("state","NOT_STARTED").put("operationState","NOT_STARTED");
         ModelGateway.JSON.writeValue(response.getOutputStream(),body);
     }
 

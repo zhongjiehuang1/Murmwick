@@ -39,6 +39,6 @@ test('same-fingerprint unknown live request opens recovery and never dispatches 
  const model={provider:'openai',id:'gpt-realtime-2.1',categories:['realtime'],outputs:['audio']};
  const ctx=vm.createContext({rt:null,rtGeneration:0,rtConnecting:false,realtimePreparation:Promise.resolve(),busy:false,publicInsecure:false,accountEmail:'',t:x=>x,$:id=>controls[id],selectedModel:()=>model,collectParameters:async()=>({}),realtimeUi(){},endRealtime:()=>calls.push('end'),showRealtimeRecovery:e=>calls.push('recovery:'+e.operationId),
   StarProviderOperations:{Pending,prepare:async()=>({id:'old',fresh:false}),query:async()=>({operationState:'UNKNOWN'}),discardUnsent:()=>false,markUnknown:id=>calls.push('unknown:'+id)},AudioContext:class{constructor(){calls.push('audio')}},WebSocket:class{constructor(){calls.push('socket')}}});
- vm.runInContext(source.slice(source.indexOf("$('connectRealtime').onclick=async()=>{"),source.indexOf('async function beginRecording(){')),ctx);await controls.connectRealtime.onclick();
+ vm.runInContext(source.slice(source.indexOf("$('connectRealtime').onclick=()=>connectRealtime();"),source.indexOf('async function beginRecording(){')),ctx);await controls.connectRealtime.onclick();
  assert.deepEqual(calls,['end','recovery:old']);
 });

@@ -117,7 +117,7 @@ public final class AccountServlet extends HttpServlet {
         }
         try {Properties p=config();long id=(Long)session.getAttribute(USER);ObjectNode out=ModelGateway.JSON.createObjectNode().put("signedIn",true).put("email",(String)session.getAttribute(EMAIL));ObjectNode keys=out.putObject("keys");
             ArrayNode ring=out.putArray("keyRing");byte[] vault=Base64.getDecoder().decode(p.getProperty("vault.key"));
-            try(Connection c=db(p)){try(PreparedStatement q=c.prepareStatement("SELECT display_name FROM users WHERE id=? AND generation=? AND active=1")){q.setLong(1,id);q.setString(2,(String)session.getAttribute("murmwick.account.generation"));try(ResultSet r=q.executeQuery()){if(!r.next())throw new SQLException("Account changed");String name=r.getString(1);if(name!=null&&!name.isBlank())out.put("displayName",name);}}
+            try(Connection c=db(p)){try(PreparedStatement q=c.prepareStatement("SELECT u.display_name,a.jpeg FROM users u LEFT JOIN murmwick_account_avatars a ON a.user_id=u.id AND a.owner_generation=u.generation WHERE u.id=? AND u.generation=? AND u.active=1")){q.setLong(1,id);q.setString(2,(String)session.getAttribute("murmwick.account.generation"));try(ResultSet r=q.executeQuery()){if(!r.next())throw new SQLException("Account changed");String name=r.getString(1);if(name!=null&&!name.isBlank())out.put("displayName",name);byte[] image=r.getBytes(2);if(image!=null)out.put("avatar",Base64.getEncoder().encodeToString(image));}}
                 c.setAutoCommit(false);try{Keyring.migrate(c,vault,id);c.commit();}catch(Exception e){c.rollback();throw e;}finally{c.setAutoCommit(true);}try(PreparedStatement q=c.prepareStatement("SELECT id,provider,label,nonce,ciphertext,selected FROM api_keys WHERE user_id=? AND provider=? ORDER BY created_at,id")){q.setLong(1,id);q.setString(2,Catalog.OPEN_PROVIDER);try(ResultSet r=q.executeQuery()){while(r.next()){String keyId=r.getString(1),provider=r.getString(2);boolean selected=r.getBoolean(6);ring.addObject().put("id",keyId).put("provider",provider).put("label",r.getString(3)).put("selected",selected);if(selected)keys.put(provider,Keyring.decrypt(id,provider,keyId,r.getBytes(4),r.getBytes(5),vault));}}}
                 if("1".equals(req.getParameter("bootstrap"))){
                     // This bundle is meaningful only inside the existing certified request scope.
@@ -173,6 +173,12 @@ public final class AccountServlet extends HttpServlet {
             }
             if(!activeSession(session)){fail(res,401,"请先登录。");return;}
             if(!Objects.equals(session.getAttribute(EMAIL),body.path("expectedEmail").asText())){fail(res,409,"账户已在另一个标签页更改，请刷新后重试。");return;}
+            if(action.equals("setAvatar")){
+                byte[] image=AccountAvatar.decode(body.path("avatar"));
+                long id=(Long)session.getAttribute(USER);String generation=(String)session.getAttribute("murmwick.account.generation");
+                idleTransaction(p,c->{AccountAvatar.replace(c,id,generation,image);return null;});
+                respond(res,200,ModelGateway.JSON.createObjectNode().put("ok",true));return;
+            }
             if(action.equals("desktopGrant")){
                 String challenge=body.path("challenge").asText();
                 if(!DesktopConnection.token(challenge)){fail(res,400,"桌面连接请求无效。");return;}
