@@ -1,10 +1,12 @@
 'use strict';
 // The model supplies bounded data only. It never supplies executable code or markup.
 (function(root){
-const conversationInstruction=`Answer the latest request in context, using the user's language and leading with the answer. Follow the most recent relevant topic and corrections when the user follows up. Honor explicit requests for length and format. A short how-it-works question can ask for a substantial explanation. For a question about how a visualization or a multi-stage system works, explain what goes in, what changes at each stage, what comes out, and where the approach has limits. Use short sections and walk through a concrete example from input to result. Show meaningful stages as a flow diagram. If changing an input would make the mechanism easier to understand, include a working simulation with a slider in addition to the flow; show what to change and what to look for. A static chart alone does not demonstrate that interaction. Use a Markdown table with meaningful comparison columns when comparing methods, visual formats, or trade-offs. Keep ordinary factual answers concise and omit visuals for strict output formats or when they add no information.`;
+const MAX_VISUALS=6;
+const visualKeys=new WeakMap();
+const conversationInstruction=`Answer the latest request in context, using the user's language and leading with the answer. Follow the most recent relevant topic and corrections when the user follows up. Honor explicit requests for length and format. For explanations, plans, and comparisons, cover every part of the request. Give the reasoning in short sections, work through a concrete example, and include relevant assumptions or trade-offs. For a multi-stage mechanism, show what goes in, what changes at each stage, and what comes out. Use a flow for the stages and a working slider when changing an input helps explain the mechanism. Describe what to change and what result to look for. Use a Markdown table with meaningful columns for a comparison when it helps. Keep greetings and simple factual answers direct. Omit visuals for strict output formats or when they add no information.`;
 const visualizationWorkflowInstruction=`The user is asking how visualization works in this chat. Explain the actual division of work: the model emits labeled data and the Murmwick browser validates and renders it. Walk through intent, structured description, validation and rendering. Give an inline flow diagram using kind flow and a separate working slider demo with clearly illustrative values, explaining how the output changes without another model request. Compare when to choose a flow, a static comparison chart, or a slider demo in a short Markdown table. Keep the example relevant to the explanation and do not imply the demo runs a real decision model.`;
-const instruction=`Use labeled diagrams when parts, paths, mechanisms, or relationships are easier to understand visually. One well-labeled diagram is usually enough. Put each diagram immediately after the heading or introductory paragraph that it explains, before moving to the next idea. For multiple independent ideas, use separate diagrams adjacent to the relevant sections. Use up to three visuals total. Use arrows, labels and contrasting colors to explain relationships. Before emitting a visual, check that the screen positions, directions, signs and numerical values agree with the explanation. Keep all labels in the canvas. Use motion only when it conveys meaningful change. Use the answer language. Output geometry in fenced star-visual JSON blocks. Use only this schema: {"version":1,"title":"short title","description":"what the animation represents","duration":6,"objects":[...]} in a 640 by 320 coordinate space. Allowed objects: {"type":"wave","label":"E","y":100,"amplitude":35,"cycles":2,"speed":1,"color":"#7258c7"}; {"type":"arrow","x":100,"y":150,"x2":180,"y2":150,"color":"#7258c7","label":"field"}; {"type":"line","x":100,"y":150,"x2":180,"y2":150,"color":"#7258c7"}; {"type":"circle","x":80,"y":120,"r":20,"color":"#7258c7","label":"charge"}; {"type":"rect","x":70,"y":100,"width":80,"height":40,"color":"#7258c7","label":"magnet"}; {"type":"text","x":100,"y":70,"text":"label","color":"#52436d"}. Objects except wave may optionally have "motion":{"dx":60,"dy":0,"phase":0} to oscillate sinusoidally. Wave speed is cycles per animation period; dx/dy are maximum displacements in pixels; phase is radians. At most 24 objects. Use valid JSON, no comments or code; colors must be hex. Choose diagrams and labels scientifically appropriate to the question. Omit the block when a visual would not help. Never use this format in JSON-only output.`;
-const explanationInstruction=`Place each fenced star-explain JSON block beside the paragraph it explains. For a flow diagram use {"version":1,"kind":"flow","title":"Title","items":[{"label":"Stage","detail":"What happens at this stage"}]} with 2–8 ordered stages; the browser lays out the boxes and arrows. Use the same fields with kind steps for expandable explanations, or kind bars with 2–8 items {"label":"Category","value":12,"detail":"optional context"} and an optional unit for a static comparison. For an interactive demo use {"version":1,"kind":"simulation","title":"Title","description":"Explain assumptions and clearly mark illustrative numbers","outputLabel":"Result","unit":"%","base":0,"inputs":[{"label":"Factor","min":0,"max":100,"value":30,"step":1,"weight":0.6}],"thresholds":[{"minimum":50,"label":"Example outcome"}]}. The browser renders working sliders and computes base + sum(input × weight). Include 1–4 inputs; optional thresholds must be sorted from low to high. Use this only when that formula accurately illustrates the example. Never invent measured data. Use the user's language and up to three complementary visuals. Omit visuals for structured-output requests.`;
+const instruction=`Use labeled diagrams when parts, paths, mechanisms, or spatial relationships are easier to understand visually. Put each visual beside the relevant explanation. Use arrows, labels and contrasting colors to explain relationships. Check that positions, directions, signs and values agree with the explanation. Keep labels in the canvas. Use motion only to show meaningful change. Use the answer language. Output geometry in fenced star-visual JSON blocks. Use only this schema: {"version":1,"title":"short title","description":"what the animation represents","duration":6,"objects":[...]} in a 640 by 320 coordinate space. Allowed objects: {"type":"wave","label":"E","y":100,"amplitude":35,"cycles":2,"speed":1,"color":"#7258c7"}; {"type":"arrow","x":100,"y":150,"x2":180,"y2":150,"color":"#7258c7","label":"field"}; {"type":"line","x":100,"y":150,"x2":180,"y2":150,"color":"#7258c7"}; {"type":"circle","x":80,"y":120,"r":20,"color":"#7258c7","label":"charge"}; {"type":"rect","x":70,"y":100,"width":80,"height":40,"color":"#7258c7","label":"magnet"}; {"type":"text","x":100,"y":70,"text":"label","color":"#52436d"}. Objects except wave may optionally have "motion":{"dx":60,"dy":0,"phase":0} to oscillate sinusoidally. Wave speed is cycles per animation period; dx/dy are maximum displacements in pixels; phase is radians. At most 24 objects. Use valid JSON and hex colors. Never use this format in JSON-only output.`;
+const explanationInstruction=`Place each fenced star-explain JSON block beside the paragraph it explains. For a flow diagram use {"version":1,"kind":"flow","title":"Title","items":[{"label":"Stage","detail":"What happens at this stage"}]} with 2–8 ordered stages. Use kind steps for expandable explanations. For comparable nonnegative quantities use kind bars, and for a sequence of changes across ordered points use kind line. Both use 2–8 items {"label":"Point","value":12,"detail":"optional context"} and an optional unit. A line chart displays points at equal distances and accepts negative values. For an interactive demo use {"version":1,"kind":"simulation","title":"Title","description":"Explain assumptions and clearly mark illustrative numbers","outputLabel":"Result","unit":"%","base":0,"inputs":[{"label":"Factor","min":0,"max":100,"value":30,"step":1,"weight":0.6}],"thresholds":[{"minimum":50,"label":"Example outcome"}]}. The browser renders sliders and computes base + sum(input × weight). Include 1–4 inputs; optional thresholds must be sorted from low to high. Use this only when that formula accurately illustrates the example. Show up to ${MAX_VISUALS} complementary visuals per reply when each explains a distinct point. Use the user's language, label illustrative values, and never invent measurements. Omit visuals for structured-output requests.`;
 function visualizationWorkflowLanguage(question){
  if(typeof question!=='string')return '';
  const text=question.normalize('NFKC').trim();
@@ -29,15 +31,65 @@ function validateExplanation(raw){
     (i===0||item.minimum>spec.thresholds[i-1].minimum))))return null;
   return spec;
  }
- if(!spec||spec.version!==1||!['flow','steps','bars'].includes(spec.kind)||!label(spec.title,120)||
+ if(!spec||spec.version!==1||!['flow','steps','bars','line'].includes(spec.kind)||!label(spec.title,120)||
     !Array.isArray(spec.items)||spec.items.length<2||spec.items.length>8)return null;
  if(spec.unit!==undefined&&!label(spec.unit,32))return null;
+ const quantitative=spec.kind==='bars'||spec.kind==='line';
  for(const item of spec.items){
   if(!item||!label(item.label,80))return null;
-  if((spec.kind!=='bars'||item.detail!==undefined)&&!label(item.detail,400))return null;
+  if((!quantitative||item.detail!==undefined)&&!label(item.detail,400))return null;
   if(spec.kind==='bars'&&(!Number.isFinite(item.value)||item.value<0))return null;
+  if(spec.kind==='line'&&(!Number.isFinite(item.value)||Math.abs(item.value)>1e12))return null;
  }
  return spec;
+}
+function makeLineChart(spec){
+ const unit=spec.unit?' '+spec.unit:'';
+ const number=new Intl.NumberFormat(undefined,{maximumSignificantDigits:10});
+ const tick=new Intl.NumberFormat(undefined,{notation:'compact',maximumSignificantDigits:3});
+ const chart=svg('svg',{viewBox:'0 0 480 200',role:'img','aria-label':spec.title+unit});
+ chart.classList.add('star-line-chart');
+ const left=54,right=432,top=25,bottom=166;
+ const values=spec.items.map(item=>item.value);
+ const min=Math.min(...values),max=Math.max(...values);
+ const margin=min===max?Math.max(1,Math.abs(min)*0.05):(max-min)*0.06;
+ const low=min-margin,high=max+margin;
+ const points=values.map((value,index)=>[left+(right-left)*index/(values.length-1),bottom-(bottom-top)*(value-low)/(high-low)]);
+ if(spec.unit){
+  const axisUnit=svg('text',{x:left,y:15});
+  axisUnit.textContent=spec.unit;
+  chart.append(axisUnit);
+ }
+ for(const fraction of [0,0.25,0.5,0.75,1]){
+  const y=bottom-(bottom-top)*fraction;
+  const value=low+(high-low)*fraction;
+  chart.append(svg('line',{x1:left,y1:y,x2:right,y2:y,class:'star-line-grid'}));
+  const label=svg('text',{x:left-7,y:y+4,'text-anchor':'end'});
+  label.textContent=tick.format(Math.abs(value)<(high-low)*1e-9?0:value);
+  chart.append(label);
+ }
+ chart.append(svg('polyline',{points:points.map(point=>point.join(',')).join(' '),class:'star-line-series'}));
+ const data=document.createElement('details'),summary=document.createElement('summary'),list=document.createElement('ul');
+ summary.textContent=root.t?root.t('图表数据'):'Chart data';
+ data.append(summary,list);
+ spec.items.forEach((item,index)=>{
+  const [x,y]=points[index];
+  const dot=svg('circle',{cx:x,cy:y,r:4,class:'star-line-point'});
+  const title=svg('title',{});
+  title.textContent=item.label+' · '+number.format(item.value)+unit;
+  dot.append(title);
+  chart.append(dot);
+  if(index===0||index===points.length-1||points.length>=4&&index===Math.floor(points.length/2)){
+   const label=svg('text',{x,y:bottom+22,'text-anchor':index===0?'start':index===points.length-1?'end':'middle'});
+   const characters=[...item.label];
+   label.textContent=characters.length>9?characters.slice(0,8).join('')+'…':item.label;
+   chart.append(label);
+  }
+  const entry=document.createElement('li');
+  entry.textContent=title.textContent+(item.detail?' · '+item.detail:'');
+  list.append(entry);
+ });
+ return [chart,data];
 }
 function makeExplanation(spec){
  const el=(tag,cls,value)=>{const node=document.createElement(tag);node.className=cls;if(value!==undefined)node.textContent=value;return node;};
@@ -67,6 +119,8 @@ function makeExplanation(spec){
   for(const {slider} of sliders)slider.addEventListener('input',render);
   reset.onclick=()=>{for(const {item,slider} of sliders)slider.value=String(item.value);render();};
   panel.append(controls,result,reset);render();
+ }else if(spec.kind==='line'){
+  panel.append(...makeLineChart(spec));
  }else if(spec.kind==='flow'){
   const list=el('ol','star-explanation-flow');
   for(const item of spec.items){
@@ -233,7 +287,7 @@ function addToVoiceReply(message,visual){
   message.voiceVisuals=[];
   message.voiceTranscript=message.content;
  }
- if(message.voiceVisuals.length>=3||message.voiceVisuals.some(item=>item.block===visual.block))return;
+ if(message.voiceVisuals.length>=MAX_VISUALS||message.voiceVisuals.some(item=>item.block===visual.block))return;
  message.voiceVisuals.push(visual);
  message.content=placeVoiceVisuals(message.voiceTranscript,message.voiceVisuals);
 }
@@ -243,6 +297,11 @@ function appendVoiceTranscript(message,text){
  message.content=placeVoiceVisuals(message.voiceTranscript,message.voiceVisuals);
 }
 const svgNS='http://www.w3.org/2000/svg',colors=['#6f59c7','#168b97','#dc8957','#598777','#be6080'];
+function svg(name,attrs){
+ const node=document.createElementNS(svgNS,name);
+ for(const [key,value] of Object.entries(attrs))node.setAttribute(key,String(value));
+ return node;
+}
 function validate(raw){
  if(typeof raw!=='string'||raw.length>32000)return null;let v;try{v=JSON.parse(raw);}catch{return null;}
  const num=(x,min,max)=>typeof x==='number'&&Number.isFinite(x)&&x>=min&&x<=max;
@@ -264,7 +323,6 @@ function validate(raw){
 }
 function make(spec){
  const el=(name,cls,text)=>{const n=document.createElement(name);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n;};
- const svg=(name,attrs)=>{const n=document.createElementNS(svgNS,name);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,String(v));return n;};
  const panel=el('section','star-visual'),header=el('div','star-visual-header'),title=el('strong','',spec.title),description=el('p','star-visual-description',spec.description);
  const stage=svg('svg',{viewBox:'0 0 640 320',role:'img','aria-label':spec.title+': '+spec.description});stage.classList.add('star-visual-stage');
  const controls=el('div','star-visual-controls'),toggle=el('button','',root.t?root.t('暂停动画'):'Pause'),label=el('label','',root.t?root.t('速度'):'Speed'),slider=el('input');toggle.type='button';slider.type='range';slider.min='0.25';slider.max='2';slider.step='0.25';slider.value='1';label.append(slider);controls.append(toggle,label);header.append(title);panel.append(header,description,stage,controls);
@@ -332,19 +390,62 @@ function addVisualizationExamples(element,language,kinds){
   section.prepend(heading);element.append(section);
  }
 }
-function enhance(element,ready=true,workflowLanguage=''){
+function enhance(element,ready=true,workflowLanguage='',reuse){
  let count=0;
  const kinds=new Set();
  for(const code of element.querySelectorAll('pre > code.language-star-visual, pre > code.language-star-explain')){
   const animation=code.classList.contains('language-star-visual');
   const spec=ready&&(animation?validate:validateExplanation)(code.textContent);
-  if(spec&&count++<3){
+  if(spec&&count++<MAX_VISUALS){
    if(!animation)kinds.add(spec.kind);
-   code.parentElement.replaceWith(animation?make(spec):makeExplanation(spec));
+   const key=(animation?'diagram:':'explain:')+JSON.stringify(spec);
+   const marker=reuse?.(key,code.parentElement);
+   const panel=marker??(animation?make(spec):makeExplanation(spec));
+   if(!marker)visualKeys.set(panel,key);
+   code.parentElement.replaceWith(panel);
   }
   else code.parentElement.remove();
  }
  if(ready&&workflowLanguage)addVisualizationExamples(element,workflowLanguage,kinds);
 }
-const api={conversationInstruction,instruction,explanationInstruction,visualizationWorkflowInstruction,visualizationWorkflowLanguage,voiceVisual,placeVoiceVisuals,addToVoiceReply,appendVoiceTranscript,validate,validateExplanation,enhance};root.StarVisuals=api;if(typeof module==='object'&&module.exports)module.exports=api;
+function renderReply(element,write,ready,workflowLanguage){
+ const cards=new Map();
+ for(const child of element.children){
+  const key=visualKeys.get(child);
+  if(key===undefined)continue;
+  if(!cards.has(key))cards.set(key,[]);
+  cards.get(key).push(child);
+ }
+ if(!cards.size){
+  write(element);
+  enhance(element,ready,workflowLanguage);
+  return;
+ }
+ const draft=element.ownerDocument.createElement(element.localName);
+ const kept=new Map();
+ write(draft);
+ enhance(draft,ready,workflowLanguage,(key,block)=>{
+  if(block.parentElement!==draft)return null;
+  const card=cards.get(key)?.shift();
+  if(!card)return null;
+  const marker=element.ownerDocument.createComment('');
+  kept.set(marker,card);
+  return marker;
+ });
+ const next=Array.from(draft.childNodes,child=>kept.get(child)??child);
+ const retained=new Set(next);
+ const focus=element.ownerDocument.activeElement;
+ for(const child of Array.from(element.childNodes)){
+  if(!retained.has(child))child.remove();
+ }
+ // Keep unchanged cards in the document while replacing the text around them.
+ let anchor=null;
+ for(let i=next.length-1;i>=0;i--){
+  const child=next[i];
+  if(child.parentNode!==element||child.nextSibling!==anchor)element.insertBefore(child,anchor);
+  anchor=child;
+ }
+ if(focus&&focus!==element.ownerDocument.activeElement&&element.contains(focus))focus.focus({preventScroll:true});
+}
+const api={maxVisuals:MAX_VISUALS,conversationInstruction,instruction,explanationInstruction,visualizationWorkflowInstruction,visualizationWorkflowLanguage,voiceVisual,placeVoiceVisuals,addToVoiceReply,appendVoiceTranscript,validate,validateExplanation,enhance,renderReply};root.StarVisuals=api;if(typeof module==='object'&&module.exports)module.exports=api;
 })(globalThis);

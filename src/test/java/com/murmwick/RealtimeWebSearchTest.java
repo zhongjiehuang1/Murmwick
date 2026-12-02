@@ -21,13 +21,19 @@ class RealtimeWebSearchTest {
         Fixture(boolean enabled){this(enabled,null,null);}
         Fixture(boolean enabled,RealtimeWebSearch.Searcher override,Executor executor){this(enabled,override,executor,"gpt-realtime-2.1",false);}
         Fixture(boolean enabled,RealtimeWebSearch.Searcher override,Executor executor,String requestedModel,boolean explanations){
+            this(enabled,override,executor,requestedModel,explanations,null);
+        }
+        Fixture(boolean enabled,RealtimeWebSearch.Searcher override,Executor executor,String requestedModel,boolean explanations,String chatMode){
             RealtimeBridge.Operation operation=new RealtimeBridge.Operation(){public void start(JsonNode input){}public AutoCloseable enter(){return ()->{};}public void verify(){if(!ownerValid.get())throw new IllegalStateException();}public void end(boolean uncertain){}public String id(){return null;}public String durability(){return null;}};
             bridge=new RealtimeBridge(new RealtimeBridge.Downstream(){public CompletionStage<Void> send(String text){down.add(text);return CompletableFuture.completedFuture(null);}public void close(){}},
                 (model,key,receive,closed,failed)->{incoming.set(receive);return CompletableFuture.completedFuture(new RealtimeBridge.Socket(){public CompletionStage<Void> send(String text){up.add(text);return CompletableFuture.completedFuture(null);}public void close(){}});},operation,
-                (key,query,zone)->{assertEquals("test-key",key);assertEquals("latest fact",query);searches.incrementAndGet();if(override!=null)return override.search(key,query,zone);ObjectNode result=ModelGateway.JSON.createObjectNode().put("answer","verified answer");result.putArray("citations").addObject().put("url","https://example.org/source").put("title","source");return result;},executor==null?tasks::add:executor);
-            bridge.receive(ModelGateway.JSON.createObjectNode().put("type","murmwick.connect").put("provider","openai")
-                .put("model",requestedModel).put("apiKey","test-key").put("webSearch",enabled).put("visualExplanations",explanations).toString());
-            incoming.get().accept(ModelGateway.JSON.createObjectNode().put("type",requestedModel.equals("gpt-live-1")?"session.started":"session.updated").toString());
+                (key,query,zone)->{assertEquals("test-key",key);assertEquals("latest fact",query);searches.incrementAndGet();if(override!=null)return override.search(key,query,zone);ObjectNode result=ModelGateway.JSON.createObjectNode().put("answer","verified answer");result.putArray("citations").addObject().put("url","https://example.org/source").put("title","source");return result;},executor==null?tasks::add:executor,
+                request->{throw new AssertionError("Unexpected live backend call");},tasks::add,8000);
+            ObjectNode request=ModelGateway.JSON.createObjectNode().put("type","murmwick.connect").put("provider","openai")
+                .put("model",requestedModel).put("apiKey","test-key").put("webSearch",enabled).put("visualExplanations",explanations);
+            if(chatMode!=null)request.put("chatMode",chatMode);
+            bridge.receive(request.toString());
+            incoming.get().accept(ModelGateway.JSON.createObjectNode().put("type",requestedModel.startsWith("gpt-live-1")?"session.started":"session.updated").toString());
         }
         void started(){incoming.get().accept("{\"type\":\"response.created\",\"response\":{\"id\":\"response_1\"}}");}
         void done(String status){incoming.get().accept("{\"type\":\"response.done\",\"response\":{\"id\":\"response_1\",\"status\":\""+status+"\",\"output\":[{\"type\":\"function_call\",\"name\":\"search_web\",\"call_id\":\"call_1\",\"arguments\":\"{\\\"query\\\":\\\"latest fact\\\"}\"}]}}");}
@@ -80,6 +86,142 @@ class RealtimeWebSearchTest {
         fixture.incoming.get().accept(envelope.toString());
         assertEquals(1,fixture.down.stream().filter(value->value.contains("murmwick.explanation")).count());
         fixture.bridge.close(false);
+    }
+    @Test void liveDelegationDeliversUpToSixValidComplementaryVisuals()throws Exception{
+        Fixture fixture=new Fixture(false,null,null,"gpt-live-1",true);
+        ObjectNode envelope=ModelGateway.JSON.createObjectNode().put("type","response.event").put("delegation_id","delegation_2");
+        ObjectNode event=envelope.putObject("event").put("type","response.output_text.done").put("text","""
+            The bus service varies over the morning.
+
+            ```star-explain
+            {"version":1,"kind":"line","title":"Delay over time","items":[{"label":"8 AM","value":-5},{"label":"9 AM","value":2}]}
+            ```
+
+            ```star-explain
+            {"version":1,"kind":"simulation","title":"Invalid range","description":"Example","outputLabel":"Delay","base":0,
+            "inputs":[{"label":"Rain","min":1,"max":3,"value":9,"step":1,"weight":2}]}
+            ```
+
+            ```star-explain
+            {"version":1,"kind":"flow","title":"Bus cycle","items":[{"label":"Queue","detail":"Passengers arrive"},{"label":"Board","detail":"The bus empties the queue"}]}
+            ```
+
+            ```star-explain
+            {"version":1,"kind":"simulation","title":"Boarding time","description":"Illustrative values","outputLabel":"Seconds","base":0,
+            "inputs":[{"label":"Passengers","min":0,"max":30,"value":10,"step":1,"weight":2}]}
+            ```
+
+            ```star-explain
+            {"version":1,"kind":"bars","title":"Wait by service","items":[{"label":"A","value":5},{"label":"B","value":10}]}
+            ```
+
+            ```star-explain
+            {"version":1,"kind":"steps","title":"Dispatch checklist","items":[{"label":"Inspect","detail":"Check the queue"},{"label":"Dispatch","detail":"Send the next bus"}]}
+            ```
+
+            ```star-visual
+            {"version":1,"title":"Stop layout","description":"Passenger movement","duration":6,"objects":[{"type":"arrow","x":10,"y":20,"x2":80,"y2":20}]}
+            ```
+
+            ```star-explain
+            {"version":1,"kind":"bars","title":"Seventh panel","items":[{"label":"A","value":3},{"label":"B","value":4}]}
+            ```
+            """);
+        fixture.incoming.get().accept(envelope.toString());
+        event.put("type","response.completed");
+        fixture.incoming.get().accept(envelope.toString());
+        List<String> titles=new ArrayList<>();
+        for(String value:fixture.down){
+            JsonNode received=ModelGateway.JSON.readTree(value);
+            if(received.path("type").asText().equals("murmwick.explanation"))
+                titles.add(ModelGateway.JSON.readTree(received.path("spec").asText()).path("title").asText());
+        }
+        assertEquals(List.of("Delay over time","Bus cycle","Boarding time","Wait by service","Dispatch checklist","Stop layout"),titles);
+        fixture.bridge.close(false);
+    }
+    @Test void proSpeakingNotesKeepLongChineseAndEnglishPayloadsWithinTheAppendLimit(){
+        String speech="这是第一段，包含公交车扎堆的原因。".repeat(24)
+            +" A more detailed answer follows, including the assumptions and the arithmetic.".repeat(9)
+            +"最后一个建议是保持合适的发车间隔。";
+        List<String> parts=LiveProDelegation.speakingNotes(speech);
+        assertTrue(parts.size()>4&&parts.size()<=6);
+        assertEquals(speech.replaceAll("\\s+",""),String.join("",parts).replaceAll("\\s+",""));
+        for(String part:parts){
+            assertTrue(part.getBytes(StandardCharsets.UTF_8).length<=470);
+            assertFalse(part.contains("\uFFFD"));
+        }
+        assertEquals(List.of("到站间隔乘以到达速率。"),LiveProDelegation.speakingNotes("到站间隔乘以到达速率。"));
+    }
+    @Test void proDelegationRetainsCompleteUserTurnsDuringOverlappingSpeech(){
+        LiveProDelegation delegation=new LiveProDelegation("test", "Europe/London", "gpt-6.2-astra");
+        delegation.capture("user",liveFragment("请用",100,1100));
+        delegation.capture("assistant",liveFragment("收到。",900,1300));
+        delegation.capture("user",liveFragment("四个人，十分钟。",1100,2200));
+        delegation.capture("assistant",liveFragment("先说旧值。",1350,3300));
+        delegation.capture("user",liveFragment("停一下，改成六",3000,4400));
+        delegation.capture("assistant",liveFragment("按修订",4200,5300));
+        delegation.capture("user",liveFragment("分钟，每分钟三人。",4450,5600));
+        delegation.capture("assistant",liveFragment("来算。",5520,5800));
+        delegation.capture("user",liveFragment("再改成五人。",6400,7600));
+        JsonNode messages=delegation.request(false,"Answer in the user's language.").path("messages");
+        List<String> userTurns=new ArrayList<>();
+        for(JsonNode message:messages)if(message.path("role").asText().equals("user"))userTurns.add(message.path("content").asText());
+        assertEquals(List.of("请用四个人，十分钟。","停一下，改成六分钟，每分钟三人。","再改成五人。"),userTurns);
+    }
+    @Test void proFollowupWaitsForTheLastFragmentOnTheReplayTimeline(){
+        AtomicLong clock=new AtomicLong(TimeUnit.MILLISECONDS.toNanos(199545));
+        LiveProDelegation delegation=new LiveProDelegation("test","Europe/London","gpt-6.2-astra",clock::get);
+        delegation.capture("user",liveFragment("沿用每分钟五人，从六分钟加到八分钟，总人数变成",215400,223200));
+        clock.set(TimeUnit.MILLISECONDS.toNanos(201423));
+        delegation.capture("user",liveFragment("多少？只改时",223600,224600));
+        clock.set(TimeUnit.MILLISECONDS.toNanos(201725));
+        LiveProDelegation.Task task=delegation.begin("followup",225000);
+
+        clock.set(TimeUnit.MILLISECONDS.toNanos(202325));
+        assertEquals(TimeUnit.MILLISECONDS.toNanos(598),delegation.transcriptWaitNanos(task));
+        clock.set(TimeUnit.MILLISECONDS.toNanos(202768));
+        delegation.capture("user",liveFragment("间",226000,226200));
+        assertTrue(delegation.transcriptWaitNanos(task)>0);
+        clock.set(TimeUnit.MILLISECONDS.toNanos(204268));
+        assertEquals(0,delegation.transcriptWaitNanos(task));
+        assertEquals("沿用每分钟五人，从六分钟加到八分钟，总人数变成多少？只改时间",
+                delegation.request(false,"").path("messages").get(0).path("content").asText());
+    }
+    @Test void proTranscriptWaitPreservesTheFastPathAndCapsContinuingFragments(){
+        AtomicLong clock=new AtomicLong();
+        LiveProDelegation complete=new LiveProDelegation("test","UTC","gpt-6.2-astra",clock::get);
+        complete.capture("user",liveFragment("Then what?",100,300));
+        LiveProDelegation.Task prompt=complete.begin("question",300);
+        clock.set(TimeUnit.MILLISECONDS.toNanos(600));
+        assertEquals(0,complete.transcriptWaitNanos(prompt));
+
+        LiveProDelegation incomplete=new LiveProDelegation("test","UTC","gpt-6.2-astra",clock::get);
+        incomplete.capture("user",liveFragment("Change the time",100,300));
+        LiveProDelegation.Task followup=incomplete.begin("continuing",300);
+        clock.set(TimeUnit.MILLISECONDS.toNanos(3500));
+        incomplete.capture("user",liveFragment(" to eight",400,600));
+        assertEquals(TimeUnit.MILLISECONDS.toNanos(100),incomplete.transcriptWaitNanos(followup));
+        clock.set(TimeUnit.MILLISECONDS.toNanos(3600));
+        assertEquals(0,incomplete.transcriptWaitNanos(followup));
+    }
+    private static ObjectNode liveFragment(String delta,long start,long end){
+        return ModelGateway.JSON.createObjectNode().put("delta",delta).put("start_ms",start).put("end_ms",end);
+    }
+    @Test void supersededProDelegationClosesItsThinkingStateBeforeTheNextTask()throws Exception{
+        Fixture fixture=new Fixture(false,null,null,"gpt-live-1.1",true,"pro");
+        Consumer<String> receive=fixture.incoming.get();
+        receive.accept(liveFragment("Use ten minutes.",100,1000).put("type","session.input_transcript.delta").toString());
+        receive.accept("{\"type\":\"session.delegation.created\",\"delegation\":{\"id\":\"first\",\"target\":\"client\"}}");
+        receive.accept(liveFragment("Use four minutes instead.",4500,5200).put("type","session.input_transcript.delta").toString());
+        receive.accept("{\"type\":\"session.delegation.created\",\"delegation\":{\"id\":\"next\",\"target\":\"client\"}}");
+        List<String> states=new ArrayList<>();
+        for(String raw:fixture.down){
+            JsonNode event=ModelGateway.JSON.readTree(raw);
+            if(event.path("type").asText().equals("murmwick.live_reasoning"))
+                states.add(event.path("delegationId").asText()+" "+event.path("status").asText());
+        }
+        fixture.bridge.close(false);
+        assertEquals(List.of("first thinking","first cancelled","next thinking"),states);
     }
     @Test void acceptsMultipleDiagramTypesAndLinksTheVisualContinuation()throws Exception{
         Fixture fixture=new Fixture(false,null,null,"gpt-realtime-2.1",true);

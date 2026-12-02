@@ -110,6 +110,22 @@ function outgoingHistoryMessage(message,provider,model) {
   }
   return out;
 }
+function replyResultDetails(result) {
+  const fields=['input_tokens','output_tokens','total_tokens','prompt_tokens','completion_tokens'];
+  const counts=Object.fromEntries(fields.filter(key=>Number.isSafeInteger(result.usage?.[key])&&result.usage[key]>=0)
+    .map(key=>[key,result.usage[key]]));
+  if(!Object.keys(counts).length)return result.details;
+  for(const [section,keys] of [
+    ['input_tokens_details',['cached_tokens','cache_write_tokens']],
+    ['output_tokens_details',['reasoning_tokens']]
+  ]){
+    const values=result.usage[section];
+    const selected=Object.fromEntries(keys.filter(key=>Number.isSafeInteger(values?.[key])&&values[key]>=0)
+      .map(key=>[key,values[key]]));
+    if(Object.keys(selected).length)counts[section]=selected;
+  }
+  return {...result.details,usage:counts};
+}
 function primaryDirection(model) {
   if(model.batch||model.categories.includes('embeddings'))return undefined;
   if(model.categories.includes('chat'))return 'general';
@@ -430,7 +446,8 @@ function render({toBottom = false} = {}) {
       ? StarVisuals.visualizationWorkflowLanguage(previous.content) : '';
     const renderKey=shown+'\u0000'+JSON.stringify(citations)+'\u0000'+Boolean(message.revealing)+'\u0000'+visualizationLanguage;
     if (view.renderKey !== renderKey) {
-      if(message.role==='assistant'){renderMarkdown(view.content,shown,citations,{images:!message.revealing});StarVisuals.enhance(view.content,!message.revealing,visualizationLanguage);}
+      if(message.role==='assistant')StarVisuals.renderReply(view.content,
+        target=>renderMarkdown(target,shown,citations,{images:!message.revealing}),!message.revealing,visualizationLanguage);
       else view.content.textContent=shown;
       view.renderKey=renderKey;
     }
@@ -670,7 +687,7 @@ $('chatForm').addEventListener('submit', async event => {
     if(result.stopped===true)answer.stopped=true;
     const providerContext=validatedProviderContext(result.providerContext,p.id,model);if(providerContext&&result.continuationUnavailable!==true)answer.providerContext=providerContext;if(p.id==='moonshot'&&result.continuationUnavailable===true)answer.continuationUnavailable=true;
     invalidateGeneratedPreviews();releaseGeneratedMessage(answer);
-    Object.assign(answer,{media:result.media,mediaRefs:StarProviderMedia.references(result.media),details:result.details,jobId:result.jobId,status:result.status,outputLimited:result.outputLimited===true,warning:[result.warning,editInputWarning].filter(Boolean).join(' '),imageSaveFailed:Boolean(result.imageSaveFailed)});
+    Object.assign(answer,{media:result.media,mediaRefs:StarProviderMedia.references(result.media),details:replyResultDetails(result),jobId:result.jobId,status:result.status,outputLimited:result.outputLimited===true,warning:[result.warning,editInputWarning].filter(Boolean).join(' '),imageSaveFailed:Boolean(result.imageSaveFailed)});
     // The full text is already in answer.content. Save it before completing the
     // visual reveal so a refresh cannot turn a completed response into a partial one.
     answer.incomplete=false;answer.providerSavePending=true;answer.seconds=((performance.now()-started)/1000).toFixed(1);
@@ -758,7 +775,7 @@ async function restoreProviderReply(chat,answer,receipt){
   invalidateGeneratedPreviews();releaseGeneratedMessage(answer);
   delete answer.recoveryNotice;
   Object.assign(answer,{content:result.text,incomplete:false,stopped:result.stopped===true,providerSavePending:true,media:result.media,
-    mediaRefs:StarProviderMedia.references(result.media),details:result.details,jobId:result.jobId,status:result.status,
+    mediaRefs:StarProviderMedia.references(result.media),details:replyResultDetails(result),jobId:result.jobId,status:result.status,
     warning:result.warning||result.error||'',outputLimited:result.outputLimited===true,imageSaveFailed:Boolean(result.imageSaveFailed)});
   if(typeof result.reasoningSummary==='string')answer.reasoningSummary=result.reasoningSummary;
   queueRender();

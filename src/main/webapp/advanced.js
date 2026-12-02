@@ -123,19 +123,31 @@ function addRtMessage(role,text,responseId){
 function rtEvent(event){
   if(!rt)return;
   if(rt.dictation?.event(event))return;
+  function currentLiveVisual(entry,user){
+    const timed=entry.offset!==null&&Number.isFinite(user?.liveStart);
+    if(timed&&entry.offset<user.liveStart)return false;
+    return entry.user===user||(timed&&entry.user==null);
+  }
   if(event.type==='murmwick.explanation'){
     if(rt.transcription||typeof StarVisuals==='undefined'||(event.response_id&&(rt.ignoredResponses.has(event.response_id)||rt.currentResponse!==event.response_id)))return;
     const visual=StarVisuals.voiceVisual(event.spec);
     if(!visual)return;
     if(rt.model?.id?.startsWith('gpt-live-1')){
-      const assistant=rt.liveTranscripts?.assistant,user=rt.liveTranscripts?.user;
+      const streams=rt.liveTranscripts;
+      const assistant=streams?.assistant,user=streams?.user;
       const offset=Number.isFinite(event.offset_ms)?event.offset_ms:null;
-      if(offset!==null&&Number.isFinite(user?.liveStart)&&user.liveStart>offset)return;
-      if(assistant&&(offset===null?assistant.liveEnd>=user?.liveEnd:assistant.liveEnd>=offset)){
+      if(offset!==null&&Number.isFinite(user?.liveStart)&&user.liveStart>offset){
+        // Delegation can finish after an interruption. Keep its figure with
+        // the earlier answer when the offset still identifies that turn.
+        const earlier=streams.turns?.findLast(({input})=>Number.isFinite(input.liveStart)&&input.liveStart<=offset);
+        if(!earlier?.answer||earlier.answer.liveInput!==earlier.input||!Number.isFinite(earlier.answer.liveEnd)||earlier.answer.liveEnd<offset)return;
+        StarVisuals.addToVoiceReply(earlier.answer,visual);
+      }else if(assistant&&assistant.liveInput===user&&Number.isFinite(assistant.liveEnd)&&
+          (offset===null||assistant.liveEnd>=offset)){
         StarVisuals.addToVoiceReply(assistant,visual);
       }else{
         const pending=rt.pendingLiveVisuals||(rt.pendingLiveVisuals=[]);
-        if(pending.length<3)pending.push({visual,offset,user});
+        if(pending.length<StarVisuals.maxVisuals)pending.push({visual,offset,user});
       }
     }else{
       if(!rt.assistant)rt.assistant=addRtMessage('assistant','',event.response_id);
@@ -161,6 +173,7 @@ function rtEvent(event){
         rt.reasoningDelegation=null;
         if(event.status==='completed')realtimeNotice(t('已完成推理，正在组织语音回答。'));
         else if(event.status==='failed')realtimeNotice(t('本次深入推理未完成。'));
+        else if(event.status==='cancelled')realtimeNotice('');
       }
       return;
     }
@@ -184,27 +197,57 @@ function rtEvent(event){
       const role=event.type==='session.input_transcript.delta'?'user':'assistant';
       if(role==='user'&&typeof StarSessionIdle!=='undefined')StarSessionIdle.activity(true,true);
       const start=Number.isFinite(event.start_ms)?event.start_ms:null,end=Number.isFinite(event.end_ms)?event.end_ms:null;
-      const streams=rt.liveTranscripts||(rt.liveTranscripts={});let message=streams[role];
-      const tail=typeof current!=='undefined'&&Array.isArray(current?.messages)?current.messages[current.messages.length-1]:null;
-      // The provider has no transcript turn IDs. Keep truly overlapping speech
-      // together, but do not append a new turn above a later answer or sources.
-      const tailEnd=Number.isFinite(tail?.liveEnd)?tail.liveEnd:null;
-      const separated=Boolean(message&&tail&&tail!==message&&(tailEnd===null||message.liveEnd===null||start===null||(tailEnd>=message.liveEnd&&start>=tailEnd)));
-      if(!message||separated||(start!==null&&message.liveEnd!==null&&start-message.liveEnd>2500)){
+      const streams=rt.liveTranscripts||(rt.liveTranscripts={turns:[]});let message=streams[role];
+      const assistant=streams.assistant;
+      // The timeline is approximate and the provider does not send turn IDs.
+      // A search source card and a pause for reasoning do not end spoken output.
+      const gap=message&&start!==null&&message.liveEnd!==null?start-message.liveEnd:null;
+      const answered=role==='user'&&message&&assistant?.liveInput===message;
+      const afterAnswer=answered&&gap!==null&&gap>=1000&&Number.isFinite(assistant.liveStart)&&
+        Number.isFinite(assistant.liveEnd)&&assistant.liveStart>=message.liveEnd&&start-assistant.liveEnd>=200;
+      const interjection=answered&&gap!==null&&gap>=650&&Number.isFinite(assistant.liveStart)&&
+        Number.isFinite(assistant.liveEnd)&&assistant.liveEnd-assistant.liveStart>=1400&&
+        assistant.liveEnd>=message.liveEnd-500&&/[.!?。！？][”’"')）]*$/.test(message.content.trimEnd());
+      const nextUserTurn=role==='user'&&(gap!==null?gap>=3200||afterAnswer||interjection:streams.lastRole==='assistant');
+      const user=streams.user;
+      const turn=streams.turns.at(-1);
+      const newInput=role==='assistant'&&message&&user&&message.liveInput!==user;
+      const lateInput=newInput&&Number.isFinite(user.liveStart)&&Number.isFinite(message.liveStart)&&user.liveStart<=message.liveStart;
+      if(lateInput){
+        message.liveInput=user;
+        if(turn&&turn.input===user)turn.answer=message;
+      }
+      // An interjection can overlap a running answer. Start the next answer
+      // when the assistant takes a fresh speaking turn after the interjection.
+      const nextAnswer=newInput&&!lateInput&&(start===null||user.liveStart===null||
+        (start>=user.liveStart&&(gap===null||gap>=800||message.liveEnd<=user.liveStart)));
+      const paragraph=role==='assistant'&&gap!==null&&gap>2500&&!nextAnswer;
+      if(!message||nextUserTurn||nextAnswer){
         message=streams[role]=addRtMessage(role,'');message.liveFragments=[];message.liveStart=start;message.liveEnd=null;
-        if(role==='user')message.mapTranscriptFailed=true;else delete message.realtimeReplyPending;
+        streams.lastRole=role;
+        if(role==='user'){
+          streams.turns.push({input:message,answer:null});
+          if(streams.turns.length>8)streams.turns.shift();
+          message.mapTranscriptFailed=true;
+          if(rt.pendingLiveVisuals?.length)rt.pendingLiveVisuals=rt.pendingLiveVisuals.filter(entry=>currentLiveVisual(entry,message));
+        }else{
+          message.liveInput=user;
+          if(turn&&turn.input===user)turn.answer=message;
+          delete message.realtimeReplyPending;
+        }
       }
       message.liveFragments.push({text:event.delta,start_ms:start,end_ms:end});if(end!==null)message.liveEnd=message.liveEnd===null?end:Math.max(message.liveEnd,end);if(role==='assistant'&&rt.pendingLiveVisuals?.length){
         const remaining=[];
         for(const entry of rt.pendingLiveVisuals){
-          if(entry.user!==streams.user)continue;
+          if(!currentLiveVisual(entry,message.liveInput))continue;
           if(entry.offset!==null&&Number.isFinite(end)&&end<entry.offset){remaining.push(entry);continue;}
           StarVisuals.addToVoiceReply(message,entry.visual);
         }
         rt.pendingLiveVisuals=remaining;
       }
-      if(message.voiceVisuals)StarVisuals.appendVoiceTranscript(message,event.delta);
-      else message.content+=event.delta;
+      const text=paragraph?'\n\n'+event.delta:event.delta;
+      if(message.voiceVisuals)StarVisuals.appendVoiceTranscript(message,text);
+      else message.content+=text;
       queueRender();return;
     }
     return;

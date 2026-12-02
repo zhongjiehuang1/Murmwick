@@ -8,19 +8,44 @@ test('Live audio and interleaved transcripts are handled without Realtime respon
  for(const event of [{type:'session.output_audio.delta',delta:'AAAA'},{type:'session.input_transcript.delta',delta:'你好',start_ms:0,end_ms:500},{type:'session.output_transcript.delta',delta:'您好',start_ms:400,end_ms:700},{type:'session.input_transcript.delta',delta:'呀',start_ms:500,end_ms:800},{type:'session.input_transcript.delta',delta:'再见',start_ms:4000,end_ms:4300}])ctx.rtEvent(event);
  assert.deepEqual(played,['AAAA']);assert.deepEqual(messages.map(m=>[m.role,m.content]),[['user','你好呀'],['assistant','您好'],['user','再见']]);assert.equal(messages[0].mapTranscriptFailed,true);assert.deepEqual(JSON.parse(JSON.stringify(messages[0].liveFragments)),[{text:'你好',start_ms:0,end_ms:500},{text:'呀',start_ms:500,end_ms:800}]);
 });
-test('Live new transcript remains visible after an answer or source without breaking overlap',()=>{
+test('Live keeps a continuous transcript together when a source card arrives',()=>{
  const search=require('../../main/webapp/realtime-search-ui.js'),messages=[],state={model:{id:'gpt-live-1'},webSearch:true};
  const ctx=vm.createContext({rt:state,current:{messages},StarRealtimeSearch:search,t:x=>x,queueRender(){},realtimeNotice(){},endRealtime(){},addRtMessage:(role,content)=>{const m={role,content};messages.push(m);return m;}});
  vm.runInContext(section('function rtEvent(event){',"$('connectRealtime').onclick"),ctx);
  for(const event of [
   {type:'session.input_transcript.delta',delta:'第一句',start_ms:0,end_ms:500},
   {type:'session.output_transcript.delta',delta:'回应',start_ms:600,end_ms:900},
-  {type:'session.input_transcript.delta',delta:'第二句',start_ms:1000,end_ms:1200},
+  {type:'session.input_transcript.delta',delta:'第二句',start_ms:4300,end_ms:4500},
   {type:'murmwick.live_citation',delegationId:'search1',url:'https://example.com/source',title:'Source'},
-  {type:'session.input_transcript.delta',delta:'继续',start_ms:1300,end_ms:1400}
+  {type:'session.input_transcript.delta',delta:'继续',start_ms:4600,end_ms:4700}
  ])ctx.rtEvent(event);
- assert.deepEqual(messages.map(m=>[m.role,m.content]),[['user','第一句'],['assistant','回应'],['user','第二句'],['assistant','联网搜索来源'],['user','继续']]);
- assert.deepEqual(JSON.parse(JSON.stringify(messages[4].liveFragments)),[{text:'继续',start_ms:1300,end_ms:1400}]);
+ assert.deepEqual(messages.map(m=>[m.role,m.content]),[['user','第一句'],['assistant','回应'],['user','第二句继续'],['assistant','联网搜索来源']]);
+ assert.deepEqual(JSON.parse(JSON.stringify(messages[2].liveFragments)),[{text:'第二句',start_ms:4300,end_ms:4500},{text:'继续',start_ms:4600,end_ms:4700}]);
+});
+test('Live clears a cancelled reasoning notice without clearing a newer one',()=>{
+ const notices=[],state={model:{id:'gpt-live-1.1'}};
+ const ctx=vm.createContext({rt:state,t:x=>x,realtimeNotice:value=>notices.push(value)});
+ vm.runInContext(section('function rtEvent(event){',"$('connectRealtime').onclick"),ctx);
+ const reasoning=(delegationId,status)=>ctx.rtEvent({type:'murmwick.live_reasoning',delegationId,status});
+ reasoning('old','thinking');reasoning('new','thinking');reasoning('old','cancelled');
+ assert.equal(state.reasoningDelegation,'new');
+ assert.deepEqual(notices,['正在深入思考…','正在深入思考…']);
+ reasoning('new','cancelled');
+ assert.equal(state.reasoningDelegation,null);
+ assert.equal(notices.at(-1),'');
+});
+test('Live keeps a pause for reasoning in the same answer and splits on an overlapping correction',()=>{
+ const messages=[],state={model:{id:'gpt-live-1.1'}};
+ const ctx=vm.createContext({rt:state,current:{messages},t:x=>x,queueRender(){},
+  addRtMessage:(role,content)=>{const item={role,content};messages.push(item);return item;}});
+ vm.runInContext(section('function rtEvent(event){',"$('connectRealtime').onclick"),ctx);
+ const say=(role,delta,start_ms,end_ms)=>ctx.rtEvent({type:'session.'+(role==='user'?'input':'output')+'_transcript.delta',delta,start_ms,end_ms});
+ say('user','Explain the queue.',0,700);
+ say('assistant','I will check.',900,1600);
+ say('assistant','A long explanation.',5900,9400);
+ say('user','Correction about the queue.',8300,11000);
+ say('assistant','Here is the corrected answer.',10500,11200);
+ assert.deepEqual(messages.map(m=>m.content),['Explain the queue.','I will check.\n\nA long explanation.','Correction about the queue.','Here is the corrected answer.']);
 });
 test('Live backend validation error is clear without changing other errors',()=>{
  const notices=[],state={model:{id:'gpt-live-1'},ready:true,webSearch:true};

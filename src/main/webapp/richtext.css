@@ -31,3 +31,8 @@
 .star-simulation-result { display: block; margin: .6rem 0; font-weight: 700; color: #43365c; }
 .star-simulation-result + button { padding: .4rem .75rem; border: 1px solid #ded4e9; border-radius: .55rem; background: #f3edf8; color: #43365c; }
 .star-explanation progress { display: block; width: 100%; height: .65rem; margin: .25rem 0; accent-color: #6f59c7; }
+.star-line-chart { display: block; width: 100%; height: auto; margin: .65rem 0 .2rem; border-radius: .65rem; background: #fff; }
+.star-line-chart text { fill: #5f536f; font-size: 14px; }
+.star-line-grid { stroke: #e5dff0; }
+.star-line-series { fill: none; stroke: #6947a2; stroke-width: 2.5; stroke-linejoin: round; }
+.star-line-point { fill: #6947a2; stroke: #fff; stroke-width: 1.5; }

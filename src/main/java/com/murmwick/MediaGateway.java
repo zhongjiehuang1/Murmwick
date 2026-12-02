@@ -125,8 +125,10 @@ final class MediaGateway {
     static Response https(String method,String url,String key,String type,byte[] body)throws IOException{
         ApiRoutes.requireOfficial(URI.create(url));ProviderOperations.beforeExternal();
         if(method.equals("GET")){var reply=ProviderTransportPolicy.get(URI.create(url),Map.of("Authorization","Bearer "+key,"Content-Type",type),90,16*1024*1024);return new Response(reply.status(),reply.contentType(),reply.bytes());}
+        boolean imageRequest=method.equals("POST")&&
+                (url.equals("https://api.openai.com/v1/images/generations")||url.equals(ApiRoutes.imageEdit()));
         HttpsURLConnection c=(HttpsURLConnection)URI.create(url).toURL().openConnection();
-        c.setRequestMethod(method);c.setConnectTimeout(15000);c.setReadTimeout(90000);c.setInstanceFollowRedirects(false);
+        c.setRequestMethod(method);c.setConnectTimeout(15000);c.setReadTimeout(imageRequest?150_000:90_000);c.setInstanceFollowRedirects(false);
         c.setRequestProperty("Authorization","Bearer "+key);c.setRequestProperty("Content-Type",type);
         try{
             ProviderTransportPolicy.writeBody(c,body);
@@ -136,7 +138,7 @@ final class MediaGateway {
                 }
             }
             try(InputStream in=c.getInputStream()){
-                if(method.equals("POST")&&(url.equals("https://api.openai.com/v1/images/generations")||url.equals(ApiRoutes.imageEdit()))){
+                if(imageRequest){
                     JsonNode options=imageResponseOptions(body);String format=options.path("output_format").asText("png"),mime="image/"+(format.equals("jpeg")?"jpeg":format);
                     return new Response(status,Objects.toString(c.getContentType(),"application/json"),StreamingMediaResponse.images(in,options.path("n").asInt(1),mime));
                 }

@@ -7,6 +7,7 @@ const UI_EN={
   "已停止生成。": "Stopped generating.",
   "已停止接收回复，服务器暂未确认停止。": "Stopped receiving the reply. The server hasn’t confirmed it stopped.",
   "重置参数": "Reset inputs",
+  "图表数据": "Chart data",
   "原请求还没有可读取的结果。": "The original request has no readable result yet.",
   "原请求尚未发送。": "The original request has not been sent.",
   "原请求已结束，结果未保留。": "The original request ended without a retained result.",

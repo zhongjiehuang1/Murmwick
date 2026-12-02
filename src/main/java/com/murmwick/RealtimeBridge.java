@@ -7,7 +7,6 @@ import java.net.URI;
 import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.net.http.WebSocket;
-import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.*;
 import java.util.concurrent.*;
@@ -98,6 +97,7 @@ final class RealtimeBridge {
                 ObjectNode session=(ObjectNode)config.path("session");
                 Parameters.apply(session,Parameters.validate(e,item,"realtime"),item,"realtime");
                 applyAccent(session,e.path("accent").asText(),transcription);
+                if(!transcription)appendInstructions(session,VOICE_ANSWER_GUIDANCE);
                 String clientModel=null;
                 if(liveReasoning&&e.has("chatMode")){
                     JsonNode choice=e.path("chatMode"),mode=Catalog.DATA.path("chatModes").path(choice.asText());
@@ -182,7 +182,7 @@ final class RealtimeBridge {
             backend.put("model",model.equals("gpt-live-1.1")?"gpt-6.2-sol":"gpt-6-luna");
             if(model.equals("gpt-live-1.1")){
                 backend.putObject("reasoning").put("effort","medium");
-                backend.put("instructions","Work through the delegated request, verify calculations and assumptions, and return a concise answer the voice model can explain naturally. State meaningful uncertainty.");
+                backend.put("instructions","Work through the delegated request. Verify calculations against the user's stated numbers and units. Flag any essential input that is unclear. Give the voice model a complete answer with the reasoning, a concrete example when useful, and any important assumptions or uncertainty. Organize a substantial answer into short spoken sections.");
             }
             return event;
         }
@@ -252,21 +252,40 @@ final class RealtimeBridge {
         session.put("instructions",(instructions.isBlank()?"":instructions+"\n\n")+
             "Delegation policy:\nBackend tools: Web search for current or externally verifiable information.\nGenerate <|SpawnThinking|> when the user asks to search or current or externally verifiable information is needed. Generate <|SpawnThinking|> before answering questions that require the search result; do not guess while waiting. Do not use search for ordinary conversation or creative work unless the user asks for research.");
     }
-    private static final String VISUAL_GUIDANCE="""
-        Automatically use visuals where a diagram, process sequence or chart clarifies an explanation, including
-        short topic-only questions. Use a labeled diagram for a mechanism, parts, geometry or spatial relationships,
-        steps for a workflow, and bars for comparable nonnegative quantities. For independent ideas, use separate
-        visuals next to the relevant explanations, up to three. Check positions, directions, labels, and values
-        against the spoken explanation. Skip visuals for simple answers.
+    private static final String VOICE_ANSWER_GUIDANCE="""
+        Answer in the user's language. For a substantial question, lead with the answer and then explain it in
+        short spoken sections. Cover all parts, give a concrete example when it helps, and explain relevant
+        assumptions or trade-offs. Give the user time to finish when they are listing steps or numbers.
+        If a number or unit needed for the answer is unclear, ask one short question to confirm it. For
+        calculations, verify the inputs and use the same values in the spoken answer and the visuals.
+        If the user interrupts with a correction, apply the new values first and resume only the parts
+        that still apply. If a correction changes a value shown in a figure, request an updated figure
+        when it helps and describe the earlier figure as an earlier example. Use each figure's actual
+        labels and elements when describing it.
+        When commentary arrives with delegated notes, begin with the commentary and work through the notes
+        in order as part of the same reply.
+        Keep greetings and simple answers direct; follow the user's requests for brevity or more detail.
         """;
+    private static final int MAX_EXPLANATIONS=6;
+    private static final String VISUAL_GUIDANCE="""
+        Use visuals when they make an explanation clearer, including for a short question about a rich topic.
+        Show distinct points in up to %d complementary visuals. Use a labeled diagram for spatial relationships,
+        a flow or steps for a process, bars for quantities, a line for changes over an ordered sequence, or sliders
+        for a simple calculation the user can explore. Put visuals in spoken order and check the display values
+        and labels against the explanation. Skip visuals for simple answers.
+        """.formatted(MAX_EXPLANATIONS);
     private static final String EXPLANATION_FORMAT="""
         Each visual uses version 1, a short title, and an optional cue: a short, distinctive phrase that you will
         say verbatim to introduce the relevant part of your spoken explanation. Keep the whole visual in the user's language.
-        The three supported JSON shapes are:
-        {"version":1,"kind":"steps","title":"Title","cue":"short phrase","items":[{"label":"Step","detail":"Brief explanation"}]}
-        {"version":1,"kind":"bars","title":"Title","cue":"short phrase","unit":"optional unit","items":[{"label":"Category","value":12,"detail":"optional context"}]}
+        {"version":1,"kind":"flow","title":"Title","cue":"short phrase","items":[{"label":"Step","detail":"Brief explanation"}]}
+        Use the same layout with kind steps for expandable details.
+        {"version":1,"kind":"bars","title":"Title","cue":"short phrase","unit":"optional unit","items":[{"label":"Point","value":12,"detail":"optional context"}]}
+        Use the same layout with kind line for an ordered sequence at equal distances, including negative values.
+        {"version":1,"kind":"simulation","title":"Title","cue":"short phrase","description":"State the assumptions","outputLabel":"Result","base":0,"inputs":[{"label":"Factor","min":0,"max":100,"value":30,"step":1,"weight":0.6}]}
+        A simulation shows base + sum(input × weight) with 1 to 4 sliders. It may include unit and thresholds
+        ordered by increasing minimum ({"minimum":50,"label":"Example outcome"}). Label illustrative numbers.
         {"version":1,"kind":"diagram","title":"Title","cue":"short phrase","description":"What the diagram shows","duration":6,"objects":[...]}
-        Steps and bars need 2 to 8 items. Never invent measurements.
+        Flows, steps, bars and lines need 2 to 8 items. Never invent measurements.
         Diagram coordinates use a 640 by 320 canvas with up to 24 objects. Allowed object types:
         rect (x,y,width,height), circle (x,y,r), line or arrow (x,y,x2,y2), text (x,y,text),
         wave (y,amplitude,cycles,speed). All may have hex color and a short label. Use simple shapes, labelled
@@ -295,7 +314,7 @@ final class RealtimeBridge {
             "Never read JSON or tool formatting aloud. "+EXPLANATION_FORMAT);
         ArrayNode tools=session.has("tools")?(ArrayNode)session.path("tools"):session.putArray("tools");
         ObjectNode tool=tools.addObject().put("type","function").put("name","show_explanation")
-            .put("description","Display 1 to 3 diagrams, steps, or charts in spoken order.");
+            .put("description","Display up to "+MAX_EXPLANATIONS+" diagrams, flows, charts or interactive examples in spoken order.");
         tool.set("parameters",explanationParameters());
         session.put("tool_choice","auto");
     }
@@ -303,13 +322,14 @@ final class RealtimeBridge {
         ObjectNode schema=ModelGateway.JSON.createObjectNode().put("type","object").put("additionalProperties",false);
         schema.putArray("required").add("visuals");
         ObjectNode visual=schema.putObject("properties").putObject("visuals").put("type","array")
-            .put("minItems",1).put("maxItems",3).putObject("items").put("type","object").put("additionalProperties",false);
+            .put("minItems",1).put("maxItems",MAX_EXPLANATIONS).putObject("items").put("type","object").put("additionalProperties",false);
         visual.putArray("required").add("version").add("kind").add("title").add("cue");
         ObjectNode fields=visual.putObject("properties");
         fields.putObject("version").put("type","integer").putArray("enum").add(1);
-        fields.putObject("kind").put("type","string").putArray("enum").add("diagram").add("steps").add("bars");
-        for(String key:List.of("title","cue","description","unit"))fields.putObject(key).put("type","string");
+        fields.putObject("kind").put("type","string").putArray("enum").add("diagram").add("flow").add("steps").add("bars").add("line").add("simulation");
+        for(String key:List.of("title","cue","description","unit","outputLabel"))fields.putObject(key).put("type","string");
         fields.putObject("duration").put("type","number");
+        fields.putObject("base").put("type","number");
         ObjectNode item=fields.putObject("items").put("type","array").put("maxItems",8)
             .putObject("items").put("type","object").put("additionalProperties",false);
         item.putArray("required").add("label");
@@ -317,6 +337,14 @@ final class RealtimeBridge {
         itemFields.putObject("label").put("type","string");
         itemFields.putObject("detail").put("type","string");
         itemFields.putObject("value").put("type","number");
+        ObjectNode input=fields.putObject("inputs").put("type","array").put("maxItems",4)
+            .putObject("items").put("type","object").put("additionalProperties",false).putObject("properties");
+        input.putObject("label").put("type","string");
+        for(String key:List.of("min","max","value","step","weight"))input.putObject(key).put("type","number");
+        ObjectNode threshold=fields.putObject("thresholds").put("type","array").put("maxItems",6)
+            .putObject("items").put("type","object").put("additionalProperties",false).putObject("properties");
+        threshold.putObject("label").put("type","string");
+        threshold.putObject("minimum").put("type","number");
         ObjectNode shape=fields.putObject("objects").put("type","array").put("maxItems",24)
             .putObject("items").put("type","object").put("additionalProperties",false);
         shape.putArray("required").add("type");
@@ -333,7 +361,7 @@ final class RealtimeBridge {
     private static final java.util.regex.Pattern EXPLANATION_FENCE=java.util.regex.Pattern.compile(
         "(?ms)^ {0,3}```star-(?:explain|visual)[ \t]*\r?\n(.{1,8000}?)\r?\n {0,3}```[ \t]*$");
     private List<String> validExplanations(String raw){
-        if(raw.length()>24000)return List.of();
+        if(raw.length()>MAX_EXPLANATIONS*8000+32)return List.of();
         try{
             JsonNode parsed=ModelGateway.JSON.reader().with(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_TRAILING_TOKENS).readTree(raw);
             return parsed==null?List.of():validExplanations(parsed);
@@ -343,7 +371,7 @@ final class RealtimeBridge {
         List<String> result=new ArrayList<>();
         if(parsed.isArray()){
             for(JsonNode visual:parsed){
-                if(result.size()==3)break;
+                if(result.size()==MAX_EXPLANATIONS)break;
                 if(validExplanation(visual))result.add(visual.toString());
             }
         }else if(validExplanation(parsed))result.add(parsed.toString());
@@ -361,13 +389,37 @@ final class RealtimeBridge {
             spec.has("cue")&&!explanationText(spec.path("cue"),80)||spec.toString().length()>8000)return false;
         String kind=spec.path("kind").asText();
         if(kind.equals("diagram")||kind.isEmpty()&&spec.has("objects"))return validDiagram(spec);
+        if(spec.has("unit")&&!explanationText(spec.path("unit"),32))return false;
+        if(kind.equals("simulation"))return validSimulation(spec);
         JsonNode items=spec.path("items");
-        if(!Set.of("steps","bars").contains(kind)||!items.isArray()||items.size()<2||items.size()>8||
-            spec.has("unit")&&!explanationText(spec.path("unit"),32))return false;
+        if(!Set.of("flow","steps","bars","line").contains(kind)||!items.isArray()||items.size()<2||items.size()>8)return false;
+        boolean quantitative=kind.equals("bars")||kind.equals("line");
         for(JsonNode item:items){
             if(!explanationText(item.path("label"),80))return false;
-            if((kind.equals("steps")||item.has("detail"))&&!explanationText(item.path("detail"),400))return false;
+            if((!quantitative||item.has("detail"))&&!explanationText(item.path("detail"),400))return false;
             if(kind.equals("bars")&&!numberBetween(item.path("value"),0,Double.MAX_VALUE))return false;
+            if(kind.equals("line")&&!numberBetween(item.path("value"),-1e12,1e12))return false;
+        }
+        return true;
+    }
+    private static boolean validSimulation(JsonNode spec){
+        JsonNode inputs=spec.path("inputs"),thresholds=spec.path("thresholds");
+        if(!explanationText(spec.path("description"),480)||!explanationText(spec.path("outputLabel"),80)||
+            !numberBetween(spec.path("base"),-1e6,1e6)||!inputs.isArray()||inputs.isEmpty()||inputs.size()>4)return false;
+        for(JsonNode input:inputs){
+            JsonNode min=input.path("min"),max=input.path("max"),step=input.path("step");
+            if(!explanationText(input.path("label"),80)||!numberBetween(min,-1e6,1e6)||!numberBetween(max,-1e6,1e6)||
+                min.asDouble()>=max.asDouble()||!numberBetween(input.path("value"),min.asDouble(),max.asDouble())||
+                !numberBetween(step,0,Math.min(1e6,max.asDouble()-min.asDouble()))||step.asDouble()==0||
+                !numberBetween(input.path("weight"),-1000,1000))return false;
+        }
+        if(thresholds.isMissingNode())return true;
+        if(!thresholds.isArray()||thresholds.size()>6)return false;
+        double previous=Double.NEGATIVE_INFINITY;
+        for(JsonNode threshold:thresholds){
+            JsonNode minimum=threshold.path("minimum");
+            if(!numberBetween(minimum,-5e9,5e9)||minimum.asDouble()<=previous||!explanationText(threshold.path("label"),100))return false;
+            previous=minimum.asDouble();
         }
         return true;
     }
@@ -412,8 +464,8 @@ final class RealtimeBridge {
                 if(liveExplanations.size()>=32&&!liveExplanations.containsKey(delegationId))return;
                 List<String> visuals=liveExplanations.computeIfAbsent(delegationId,ignored->new ArrayList<>());
                 var match=EXPLANATION_FENCE.matcher(event.path("text").asText());
-                while(visuals.size()<3&&match.find())for(String spec:validExplanations(match.group(1))){
-                    if(visuals.size()<3&&!visuals.contains(spec))visuals.add(spec);
+                while(visuals.size()<MAX_EXPLANATIONS&&match.find())for(String spec:validExplanations(match.group(1))){
+                    if(visuals.size()<MAX_EXPLANATIONS&&!visuals.contains(spec))visuals.add(spec);
                 }
             }
             case "response.completed" -> {
@@ -490,14 +542,21 @@ final class RealtimeBridge {
             JsonNode delegation=event.path("delegation");
             String id=delegation.path("id").asText();
             if(!ready||!"client".equals(delegation.path("target").asText())||!id.matches("[A-Za-z0-9_-]{1,150}"))return true;
+            LiveProDelegation.Task previous=livePro.active;
             LiveProDelegation.Task task=livePro.begin(id,event.path("offset_ms").asLong(-1));
-            if(task!=null){sendLiveReasoning(id,"thinking");scheduleLivePro(livePro,task);}
+            if(task!=null){
+                if(previous!=null)sendLiveReasoning(previous.id,"cancelled");
+                sendLiveReasoning(id,"thinking");
+                scheduleLivePro(livePro,task,TimeUnit.MILLISECONDS.toNanos(600));
+            }
             return true;
         }
         LiveProDelegation.Task task=livePro.active;
         if(task==null||task.replyEventId==null)return false;
-        if(type.equals("session.commentary.appended")&&task.replyEventId.equals(event.path("client_event_id").asText())){
-            publishLivePro(task);
+        String acknowledgement=task.awaitingCommentary?"session.commentary.appended":"session.thinking.appended";
+        if(type.equals(acknowledgement)&&task.replyEventId.equals(event.path("client_event_id").asText())){
+            if(task.awaitingCommentary)publishLivePro(task);
+            else sendNextLiveProUpdate(task);
             return true;
         }
         if(type.equals("error")&&task.replyEventId.equals(event.path("error").path("client_event_id").asText())){
@@ -508,16 +567,14 @@ final class RealtimeBridge {
         return false;
     }
 
-    private void scheduleLivePro(LiveProDelegation context,LiveProDelegation.Task task){
-        CompletableFuture.delayedExecutor(600,TimeUnit.MILLISECONDS).execute(()->dispatchLivePro(context,task));
+    private void scheduleLivePro(LiveProDelegation context,LiveProDelegation.Task task,long delayNanos){
+        CompletableFuture.delayedExecutor(delayNanos,TimeUnit.NANOSECONDS).execute(()->dispatchLivePro(context,task));
     }
     private synchronized void dispatchLivePro(LiveProDelegation context,LiveProDelegation.Task task){
         if(!currentLivePro(context,task))return;
-        long now=System.nanoTime();
-        // Live transcript fragments can arrive just after the delegation event.
-        if(now-task.created<TimeUnit.MILLISECONDS.toNanos(1800)&&
-                (context.lastUserFragmentNanos==0||now-context.lastUserFragmentNanos<TimeUnit.MILLISECONDS.toNanos(600))){
-            scheduleLivePro(context,task);
+        long delay=context.transcriptWaitNanos(task);
+        if(delay>0){
+            scheduleLivePro(context,task,delay);
             return;
         }
         String instructions=LiveProDelegation.INSTRUCTIONS;
@@ -554,20 +611,21 @@ final class RealtimeBridge {
             sendLiveProCommentary(task.id,UUID.randomUUID().toString(),"The deeper reasoning could not be completed. Tell the user briefly in their language and ask them to try again.");
             return;
         }
-        byte[] utf8=speech.getBytes(StandardCharsets.UTF_8);
-        if(utf8.length>470){
-            int end=470;
-            while((utf8[end]&0xc0)==0x80)end--;
-            speech=new String(utf8,0,end,StandardCharsets.UTF_8).stripTrailing();
-        }
         task.result=result;
-        task.replyEventId=UUID.randomUUID().toString();
-        sendLiveProCommentary(task.id,task.replyEventId,speech);
-        CompletableFuture.delayedExecutor(12,TimeUnit.SECONDS).execute(()->{
+        task.notes=LiveProDelegation.speakingNotes(speech);
+        sendNextLiveProUpdate(task);
+        CompletableFuture.delayedExecutor(20,TimeUnit.SECONDS).execute(()->{
             synchronized(this){
                 if(currentLivePro(context,task)){context.active=null;sendLiveReasoning(task.id,"failed");}
             }
         });
+    }
+    private void sendNextLiveProUpdate(LiveProDelegation.Task task){
+        task.replyEventId=UUID.randomUUID().toString();
+        task.awaitingCommentary=task.nextNote>=task.notes.size();
+        if(task.awaitingCommentary)sendLiveProCommentary(task.id,task.replyEventId,task.notes.get(0));
+        else sendUp(ModelGateway.JSON.createObjectNode().put("type","session.thinking.append").put("event_id",task.replyEventId)
+                .put("delegation_id",task.id).put("content",task.notes.get(task.nextNote++)).toString(),true);
     }
     private void sendLiveProCommentary(String delegationId,String eventId,String content){
         sendUp(ModelGateway.JSON.createObjectNode().put("type","session.commentary.append").put("event_id",eventId)
@@ -660,6 +718,7 @@ final class RealtimeBridge {
                     JsonNode nested=event.path("event");String nestedType=nested.path("type").asText(),delegationId=event.path("delegation_id").asText();
                     if(nestedType.equals("response.completed"))sendLiveReasoning(delegationId,"completed");
                     else if(nestedType.equals("response.failed")||nestedType.equals("response.incomplete"))sendLiveReasoning(delegationId,"failed");
+                    else if(nestedType.equals("response.cancelled"))sendLiveReasoning(delegationId,"cancelled");
                     if(explanations)handleLiveExplanation(delegationId,nested);
                     if(!webSearch)return;
                     if(nestedType.equals("response.output_text.annotation.added"))sendLiveCitation(delegationId,nested.path("annotation"));

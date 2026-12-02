@@ -65,6 +65,27 @@ test('flow diagrams accept bounded stages with user-readable details',()=>{
  assert.equal(visuals.validateExplanation(JSON.stringify({...flow,items:[{label:'Missing details'},flow.items[1]]})),null);
  assert.equal(visuals.validateExplanation(JSON.stringify({...flow,items:Array(9).fill(flow.items[0])})),null);
 });
+test('a signed trend chart is shared by written replies and voice cards',()=>{
+ const trend={version:1,kind:'line',title:'Change over time',cue:'Here is the trend',unit:'min',
+  items:[{label:'8 AM',value:-4},{label:'9 AM',value:0},{label:'10 AM',value:6}]};
+ const json=JSON.stringify(trend);
+ assert.deepEqual(visuals.validateExplanation(json),trend);
+ assert.match(visuals.voiceVisual(json).block,/star-explain/);
+ assert.equal(visuals.validateExplanation(JSON.stringify({...trend,items:[{label:'A',value:null},trend.items[0]]})),null);
+ assert.equal(visuals.validateExplanation(JSON.stringify({...trend,items:[{label:'A',value:1e13},trend.items[0]]})),null);
+ const createElement=tag=>({tag,children:[],attributes:{},classList:{add(){}},
+  setAttribute(key,value){this.attributes[key]=String(value);},append(...nodes){this.children.push(...nodes);}});
+ const ctx=vm.createContext({document:{createElement,createElementNS:(_namespace,tag)=>createElement(tag)}});
+ vm.runInContext(fs.readFileSync(path.join(root,'visuals.js'),'utf8'),ctx);
+ let panel;
+ ctx.StarVisuals.enhance({querySelectorAll:()=>[{textContent:json,classList:{contains:()=>false},
+  parentElement:{replaceWith:node=>{panel=node;}}}]});
+ const chart=panel.children.find(node=>node.tag==='svg');
+ const dots=chart.children.filter(node=>node.tag==='circle');
+ assert.equal(dots.length,3);
+ assert.ok(Number(dots[0].attributes.cy)>Number(dots[2].attributes.cy));
+ assert.match(panel.children.find(node=>node.tag==='details').children[1].children[0].textContent,/8 AM.*-4 min/);
+});
 
 test('a reply simulation recalculates its display from bounded data and resets to the initial values',()=>{
  const spec={version:1,kind:'simulation',title:'Illustration',description:'Illustrative inputs',outputLabel:'Score',unit:'%',base:10,
@@ -115,6 +136,47 @@ test('Live voice keeps visuals with the relevant turn and ignores stale delegati
  assert.equal(messages.length,3);
  assert.match(messages[1].content,/看这个波。\n\n```star-visual[\s\S]+继续讲。/);
  assert.equal(state.pendingLiveVisuals.length,0);
+});
+
+test('Live splits a short interjection after a finished sentence and files a late figure under its earlier answer',()=>{
+ const source=fs.readFileSync(path.join(root,'advanced.js'),'utf8'),messages=[];
+ const state={model:{id:'gpt-live-1.1'},transcription:false};
+ const ctx=vm.createContext({rt:state,StarVisuals:visuals,t:x=>x,queueRender(){},
+  addRtMessage(role,content){const message={role,content};messages.push(message);return message;}});
+ vm.runInContext(section(source,'function rtEvent(event){',"$('connectRealtime').onclick"),ctx);
+ const input=(delta,start_ms,end_ms)=>ctx.rtEvent({type:'session.input_transcript.delta',delta,start_ms,end_ms});
+ const answer=(delta,start_ms,end_ms)=>ctx.rtEvent({type:'session.output_transcript.delta',delta,start_ms,end_ms});
+ input('先用十分钟。',100,1200);
+ answer('先解释十分钟的例子。',700,2350);
+ input('先停一下，改用六分钟。',2000,3000);
+ answer('六分钟是十八人。',3300,4600);
+ input('现在改为五人每分钟。',6500,6900);
+ answer('新结果是三十人。',7050,7700);
+ ctx.rtEvent({type:'murmwick.explanation',offset_ms:3000,spec:JSON.stringify({...scene,kind:'diagram',title:'Six minutes'})});
+ assert.deepEqual(messages.map(message=>message.role),['user','assistant','user','assistant','user','assistant']);
+ assert.equal(messages[3].voiceVisuals?.length,1);
+ assert.match(messages[3].content,/Six minutes/);
+ assert.equal(messages[5].voiceVisuals,undefined);
+});
+
+test('Live immediately frees pending visual slots on each correction and keeps timed cards received before the transcript',()=>{
+ const source=fs.readFileSync(path.join(root,'advanced.js'),'utf8'),messages=[];
+ const state={model:{id:'gpt-live-1.1'},transcription:false};
+ const ctx=vm.createContext({rt:state,current:{messages},StarVisuals:visuals,t:x=>x,queueRender(){},
+  addRtMessage(role,content){const message={role,content};messages.push(message);return message;}});
+ vm.runInContext(section(source,'function rtEvent(event){',"$('connectRealtime').onclick"),ctx);
+ const tell=(type,delta,start_ms,end_ms)=>ctx.rtEvent({type,delta,start_ms,end_ms});
+ const card=(title,offset_ms)=>ctx.rtEvent({type:'murmwick.explanation',offset_ms,spec:JSON.stringify({...scene,kind:'diagram',title})});
+ card('Received first',450);
+ tell('session.input_transcript.delta','First question',100,370);
+ for(let i=1;i<visuals.maxVisuals;i++)card('Old visual '+i,450+i);
+ assert.equal(state.pendingLiveVisuals.length,visuals.maxVisuals);
+ tell('session.input_transcript.delta','Changed question',5000,5700);
+ card('Correct visual',5800);
+ tell('session.output_transcript.delta','The corrected answer.',6000,6500);
+ assert.equal(state.pendingLiveVisuals.length,0);
+ assert.match(messages.at(-1).content,/Correct visual/);
+ assert.doesNotMatch(messages.at(-1).content,/Received first|Old visual/);
 });
 
 test('missing voice cues use labels, titles, and descriptions to place distinct English figures',()=>{

@@ -59,6 +59,18 @@ function fixture(options={}){
   submit:()=>events.get('chatForm:submit')({preventDefault(){}})};
 }
 
+test('reply details retain model token counts alongside existing details',()=>{
+ const {ctx}=fixture();
+ const report=ctx.replyResultDetails({details:{webSearchUsed:true},usage:{
+  input_tokens:128,output_tokens:56,total_tokens:184,input_tokens_details:{cached_tokens:64,password:'omit'},
+  output_tokens_details:{reasoning_tokens:12},completion_tokens:-1,prompt_tokens:'ignore'
+ }});
+ assert.deepEqual(JSON.parse(JSON.stringify(report)),{webSearchUsed:true,usage:{
+  input_tokens:128,output_tokens:56,total_tokens:184,input_tokens_details:{cached_tokens:64},output_tokens_details:{reasoning_tokens:12}
+ }});
+ assert.equal(ctx.replyResultDetails({}),undefined);
+});
+
 test('matched Library excerpts are sent as reference data without changing the saved prompt',async()=>{
  const f=fixture();let payload;
  f.$('prompt').value='What scan settings does the protocol recommend?';

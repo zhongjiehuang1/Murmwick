@@ -267,8 +267,8 @@ def publish_locked(args, group):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--assets", type=Path, required=True)
-    parser.add_argument("--webapp", type=Path, default=Path("/var/lib/codex-validation/tomcat-atomic/webapps/murmwick"))
-    parser.add_argument("--archive", type=Path, default=Path("/var/lib/codex-validation/murmwick-windows-releases"))
+    parser.add_argument("--webapp", type=Path, default=Path("/var/lib/tomcat/webapps/murmwick"))
+    parser.add_argument("--archive", type=Path, default=Path("/var/lib/application-cluster/murmwick-windows-releases"))
     parser.add_argument("--page", type=Path)
     parser.add_argument("--qwen-model", type=Path, help="Mirror the pinned optional offline model beside the Windows download")
     parser.add_argument("--expect-page-sha256")
